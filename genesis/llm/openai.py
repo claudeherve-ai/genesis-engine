@@ -13,18 +13,26 @@ class OpenAIProvider(LLMProvider):
         self,
         api_key: Optional[str] = None,
         azure_endpoint: Optional[str] = None,
-        api_version: str = "2024-12-01-preview",
-        default_model: str = "gpt-5.4",
+        api_version: Optional[str] = None,
+        default_model: Optional[str] = None,
     ):
         self.client = AsyncAzureOpenAI(
-            api_key=api_key or os.getenv("AZURE_OPENAI_API_KEY"),
+            api_key=api_key
+            or os.getenv("GENESIS_LLM_API_KEY")
+            or os.getenv("AZURE_OPENAI_API_KEY"),
             azure_endpoint=azure_endpoint or os.getenv(
                 "AZURE_OPENAI_ENDPOINT",
                 "https://<your-resource>.openai.azure.com/",
             ),
-            api_version=api_version or os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-preview"),
+            api_version=api_version
+            or os.getenv("AZURE_OPENAI_API_VERSION", "2024-12-01-preview"),
         )
-        self.default_model = default_model
+        self.default_model = (
+            default_model
+            or os.getenv("GENESIS_LLM_MODEL")
+            or os.getenv("AZURE_OPENAI_DEPLOYMENT")
+            or "gpt-5.4"
+        )
 
     async def complete(
         self,

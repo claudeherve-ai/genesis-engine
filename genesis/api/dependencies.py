@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from genesis.storage.database import get_session
 from genesis.storage.repository import ProjectRepository, BuildRepository
+from genesis.config import Settings
 from genesis.llm.openai import OpenAIProvider
 from genesis.llm.anthropic import AnthropicProvider
 from genesis.llm.provider import LLMProvider
@@ -15,14 +16,18 @@ from genesis.adapters.agentsystem import create_agentsystem_adapter
 def get_llm_provider() -> LLMProvider:
     """Get the configured LLM provider, metered for cost/token tracking.
 
-    Uses Azure Foundry (Azure OpenAI) with AZURE_OPENAI_API_KEY.
+    Supports Azure OpenAI and Anthropic as primary providers.
     """
-    if os.getenv("AZURE_OPENAI_API_KEY"):
-        from genesis.observability.cost import CostTrackingProvider
+    from genesis.observability.cost import CostTrackingProvider
 
+    current = Settings.from_env()
+    if current.llm_provider == "azure_openai" and current.llm_configured:
         return CostTrackingProvider(OpenAIProvider())
+    if current.llm_provider == "anthropic" and current.llm_configured:
+        return CostTrackingProvider(AnthropicProvider())
     raise RuntimeError(
-        "No LLM provider configured. Set AZURE_OPENAI_API_KEY."
+        "No LLM provider configured. Set GENESIS_LLM_PROVIDER and the "
+        "corresponding API key."
     )
 
 

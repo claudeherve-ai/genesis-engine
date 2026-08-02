@@ -88,9 +88,13 @@ STRICTER_RETRY_PROMPT = """You are a prompt engineer and tool designer for multi
 systems. Given an agent architecture specification, generate fully specified
 agent definitions ready for deployment.
 
-You MUST output ONLY valid JSON — a JSON array. Do not wrap in markdown code
-fences. Do not include explanatory text. Output exactly a JSON array of objects
-with keys: name, role, system_prompt, tools, skills, coordination_rules, config_yaml.
+You MUST output ONLY valid JSON — one object whose only top-level key is
+"agents". The value of "agents" MUST be an array. Do not wrap the object in
+markdown code fences and do not include explanatory text. Each array item must
+contain: name, role, system_prompt, tools, skills, coordination_rules, config_yaml.
+
+Required top-level shape:
+{"agents": [{...agent definition...}]}
 
 Guidelines:
 - System prompts should be detailed (2-4 paragraphs)
@@ -211,6 +215,15 @@ class BuildStage:
                     MAX_RETRIES,
                     e,
                 )
+                if attempt < MAX_RETRIES:
+                    user_prompt = (
+                        base_prompt
+                        + "\n\n"
+                        + "=" * 40
+                        + "\nCORRECTION REQUIRED\n"
+                        + f"The previous response was rejected: {e}\n"
+                        + 'Return one JSON object with an "agents" array and no other text.'
+                    )
 
         raise ValueError(
             f"BUILD stage failed after {MAX_RETRIES} retries. "

@@ -27,6 +27,10 @@ def deployment_artifact(deployment: DeploymentResult) -> Dict[str, Any]:
         "deployment_id": deployment.deployment_id,
         "endpoint_url": deployment.endpoint_url,
         "status": deployment.status,
+        "release_state": (
+            "active" if deployment.status == "active" else "package_ready"
+        ),
+        "live": deployment.status == "active",
         "agent_count": deployment.agent_count,
         "metadata": deployment.metadata,
     }
@@ -84,8 +88,10 @@ async def finalize_deploy(
 
         project = await project_repo.get(build.project_id)
         if project:
-            project.status = "deployed"
-            project.active_build_id = build.id
+            is_live = deployment.status == "active"
+            project.status = "deployed" if is_live else "ready"
+            if is_live:
+                project.active_build_id = build.id
             await project_repo.update(project)
 
         logger.info("Deploy finalized — build=%s", build.id)

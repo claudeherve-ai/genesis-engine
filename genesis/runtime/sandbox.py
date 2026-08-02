@@ -8,8 +8,9 @@ instrumented runtime that:
 2. Exposes the agent's *allowed* tools and parses the structured tool calls the
    agent actually emits (``CALL <tool> {<json args>}``).
 3. Independently validates each call against the catalog and the agent's own
-   tool config, then executes a deterministic handler — so ``tools_executed``
-   reflects what the runtime *actually ran*, not what the model claims.
+   tool config, then dispatches a deterministic simulation handler. Every
+   transcript labels the handler mode so simulation is never presented as
+   live external I/O.
 4. Scores from reality: required output substrings must appear, required tools
    must actually run, and the router must pick the declared agent.
 
@@ -67,6 +68,7 @@ class ExecutionResult:
     errors: List[str] = field(default_factory=list)
     tools_expected: List[str] = field(default_factory=list)
     tools_executed: List[str] = field(default_factory=list)
+    tool_execution_modes: Dict[str, str] = field(default_factory=dict)
     expected_found: int = 0
     expected_total: int = 0
     route_to: Optional[str] = None
@@ -108,6 +110,7 @@ class ExecutionResult:
             "expected_total": self.expected_total,
             "tools_expected": list(self.tools_expected),
             "tools_executed": list(self.tools_executed),
+            "tool_execution_modes": dict(self.tool_execution_modes),
             "route_to": self.route_to,
             "routed_agent": self.routed_agent,
             "routing_correct": self.routing_correct,
@@ -311,8 +314,11 @@ class AgentRuntime:
             answer = self._extract_answer(raw)
             result.output_text = answer[:1000]
 
-            tools_executed, tool_errors = self._run_tool_calls(raw, agent, allowed)
+            tools_executed, tool_errors, tool_modes = self._run_tool_calls(
+                raw, agent, allowed
+            )
             result.tools_executed = tools_executed
+            result.tool_execution_modes = tool_modes
             result.errors.extend(tool_errors)
 
             result.latency_ms = (time.monotonic() - start) * 1000
@@ -374,15 +380,17 @@ class AgentRuntime:
         raw_output: str,
         agent: AgentDefinition,
         allowed: set[str],
-    ) -> tuple[List[str], List[str]]:
+    ) -> tuple[List[str], List[str], Dict[str, str]]:
         """Parse, validate, and execute the tool calls the agent emitted.
 
-        Returns ``(tools_executed, errors)``. A tool is recorded as executed
+        Returns ``(tools_executed, errors, execution_modes)``. A tool is recorded
+        as dispatched
         only if it is (a) declared in the agent's config and (b) present in the
         catalog and (c) its deterministic handler runs without raising.
         """
         executed: List[str] = []
         errors: List[str] = []
+        execution_modes: Dict[str, str] = {}
 
         for match in _CALL_RE.finditer(raw_output):
             name = match.group(1)
@@ -412,25 +420,30 @@ class AgentRuntime:
                     continue
 
             try:
-                self._execute_tool_handler(name, args)
+                _, mode = self._execute_tool_handler(name, args)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"Tool '{name}' handler failed: {e}")
                 continue
 
             if name not in executed:
                 executed.append(name)
+            execution_modes[name] = mode
 
-        return executed, errors
+        return executed, errors, execution_modes
 
     @staticmethod
-    def _execute_tool_handler(name: str, args: Dict[str, Any]) -> str:
-        """Deterministic mock handler for a catalog tool.
+    def _execute_tool_handler(
+        name: str, args: Dict[str, Any]
+    ) -> tuple[str, str]:
+        """Deterministic simulation handler for a catalog tool.
 
-        Real network-backed execution is intentionally out of scope for the
-        sandbox; this records that the call was *actually dispatched* with
-        validated arguments and returns a synthetic observation.
+        Real network-backed execution is intentionally disabled in TEST so
+        builds remain reproducible and cannot mutate external systems.
         """
-        return f"[{name}] executed with args={json.dumps(args, sort_keys=True)}"
+        return (
+            f"[{name}] simulated with args={json.dumps(args, sort_keys=True)}",
+            "simulated",
+        )
 
     # ------------------------------------------------------------------
     # Prompting & parsing

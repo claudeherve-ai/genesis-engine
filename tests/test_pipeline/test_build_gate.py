@@ -37,7 +37,13 @@ class FakeLLM:
         response_format=None,
     ) -> LLMResponse:
         idx = len(self.calls)
-        self.calls.append({"system": system_prompt, "user": user_prompt})
+        self.calls.append(
+            {
+                "system": system_prompt,
+                "user": user_prompt,
+                "response_format": response_format,
+            }
+        )
         return LLMResponse(content=self._responder(idx), model="fake", usage={})
 
 
@@ -104,3 +110,21 @@ async def test_gate_passes_real_tool_first_try():
 
     assert len(llm.calls) == 1  # no retry needed
     assert [t.name for t in agents[0].tools] == ["web_search"]
+
+
+@pytest.mark.asyncio
+async def test_parse_retry_reinforces_the_json_object_contract():
+    invalid_shape = json.dumps({"agent_definitions": []})
+
+    def responder(idx: int) -> str:
+        return invalid_shape if idx == 0 else _agent_json("web_search")
+
+    llm = FakeLLM(responder)
+    agents = await BuildStage(llm).run(_architecture())
+
+    assert [t.name for t in agents[0].tools] == ["web_search"]
+    assert llm.calls[1]["response_format"] == {"type": "json_object"}
+    assert 'only top-level key is\n"agents"' in llm.calls[1]["system"]
+    assert "JSON array of objects" not in llm.calls[1]["system"]
+    assert "previous response was rejected" in llm.calls[1]["user"]
+    assert 'one JSON object with an "agents" array' in llm.calls[1]["user"]

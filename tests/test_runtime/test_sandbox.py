@@ -209,6 +209,8 @@ async def test_declared_catalog_tool_is_executed():
     report = await rt.execute(agents, scenarios)
     r = report.results[0]
     assert "web_search" in r.tools_executed
+    assert r.tool_execution_modes == {"web_search": "simulated"}
+    assert r.to_transcript()["tool_execution_modes"]["web_search"] == "simulated"
     assert r.tool_accuracy == pytest.approx(1.0)
     # score = 0.6*precision(1.0) + 0.4*tool_accuracy(1.0) = 1.0
     assert r.score == pytest.approx(1.0)

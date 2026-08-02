@@ -2,7 +2,6 @@
 
 from typing import Optional, List
 from datetime import datetime, timezone
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 from genesis.storage.database import ProjectRecord, BuildRecord
 from genesis.models.project import Project
@@ -16,6 +15,7 @@ class ProjectRepository:
         self.session = session
 
     async def create(self, project: Project) -> Project:
+        project.updated_at = datetime.now(timezone.utc)
         record = ProjectRecord(
             id=project.id,
             name=project.name,
@@ -40,7 +40,7 @@ class ProjectRepository:
     async def list_all(self) -> List[Project]:
         records = (
             self.session.query(ProjectRecord)
-            .order_by(ProjectRecord.updated_at.desc(), text("rowid DESC"))
+            .order_by(ProjectRecord.updated_at.desc(), ProjectRecord.id.desc())
             .all()
         )
         return [self._to_model(r) for r in records]
@@ -106,6 +106,7 @@ class BuildRepository:
             parent_build_id=build.parent_build_id,
             feedback_seed=build.feedback_seed,
             created_at=build.created_at,
+            persisted_at=datetime.now(timezone.utc),
             completed_at=build.completed_at,
         )
         self.session.add(record)
@@ -122,7 +123,11 @@ class BuildRepository:
         records = (
             self.session.query(BuildRecord)
             .filter(BuildRecord.project_id == project_id)
-            .order_by(BuildRecord.created_at.desc(), text("rowid DESC"))
+            .order_by(
+                BuildRecord.created_at.desc(),
+                BuildRecord.persisted_at.desc(),
+                BuildRecord.id.desc(),
+            )
             .all()
         )
         return [self._to_model(r) for r in records]

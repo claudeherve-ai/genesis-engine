@@ -5,7 +5,8 @@ runtime execution, deployment packaging, and feedback metrics.
 from __future__ import annotations
 
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+import yaml
 
 
 class ToolConfig(BaseModel):
@@ -48,6 +49,20 @@ class AgentDefinition(BaseModel):
         default_factory=CoordinationConfig
     )
     config_yaml: str = ""  # Target-platform-specific YAML
+
+    @field_validator("config_yaml")
+    @classmethod
+    def validate_config_yaml(cls, value: str) -> str:
+        """Require non-empty platform configuration to be a YAML mapping."""
+        if not value.strip():
+            return value
+        try:
+            parsed = yaml.safe_load(value)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"config_yaml is not valid YAML: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("config_yaml must contain a YAML mapping")
+        return value
 
     def model_dump_safe(self) -> Dict[str, Any]:
         """Dump without secrets in config_yaml."""
