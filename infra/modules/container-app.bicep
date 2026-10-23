@@ -17,12 +17,16 @@ param existingContainerImage string
 param productionRevisionName string
 param llmProvider string
 param llmModel string
+param llmAuthMode string
+param preserveLegacyLlmSecret bool = false
+param legacyLlmSecretName string = 'genesis-llm-api-key'
 param azureOpenAIEndpoint string
+param azureOpenAITokenScope string
 param applicationInsightsConnectionString string
 param postgresSecretName string
 param apiKeysSecretName string
 param genesisSecretName string
-param llmSecretName string
+param llmSecretName string = ''
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: containerAppsEnvironmentName
@@ -66,6 +70,59 @@ resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
+var baseSecrets = [
+  {
+    name: 'database-url'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${postgresSecretName}'
+    identity: identity.id
+  }
+  {
+    name: 'api-keys'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${apiKeysSecretName}'
+    identity: identity.id
+  }
+  {
+    name: 'genesis-secret'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${genesisSecretName}'
+    identity: identity.id
+  }
+]
+
+var activeLlmSecretName = llmAuthMode == 'api_key'
+  ? llmSecretName
+  : preserveLegacyLlmSecret
+    ? legacyLlmSecretName
+    : ''
+
+var llmSecrets = !empty(activeLlmSecretName) ? [
+  {
+    name: 'llm-key'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${activeLlmSecretName}'
+    identity: identity.id
+  }
+] : []
+
+var baseEnvironment = [
+  { name: 'GENESIS_ENV', value: 'production' }
+  { name: 'GENESIS_DB', secretRef: 'database-url' }
+  { name: 'GENESIS_API_KEYS', secretRef: 'api-keys' }
+  { name: 'GENESIS_SECRET_KEY', secretRef: 'genesis-secret' }
+  { name: 'GENESIS_CORS_ORIGINS', value: 'https://${name}.${environment.properties.defaultDomain}' }
+  { name: 'GENESIS_MAX_CONCURRENT_BUILDS', value: '2' }
+  { name: 'GENESIS_MAX_QUEUED_BUILDS', value: '20' }
+  { name: 'GENESIS_LLM_PROVIDER', value: llmProvider }
+  { name: 'GENESIS_LLM_MODEL', value: llmModel }
+  { name: 'GENESIS_LLM_AUTH_MODE', value: llmAuthMode }
+  { name: 'AZURE_OPENAI_ENDPOINT', value: azureOpenAIEndpoint }
+  { name: 'AZURE_OPENAI_TOKEN_SCOPE', value: azureOpenAITokenScope }
+  { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+  { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: applicationInsightsConnectionString }
+]
+
+var llmEnvironment = llmAuthMode == 'api_key' && !empty(llmSecretName) ? [
+  { name: 'GENESIS_LLM_API_KEY', secretRef: 'llm-key' }
+] : []
+
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
   name: name
   location: location
@@ -98,28 +155,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identity.id
         }
       ]
-      secrets: [
-        {
-          name: 'database-url'
-          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${postgresSecretName}'
-          identity: identity.id
-        }
-        {
-          name: 'api-keys'
-          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${apiKeysSecretName}'
-          identity: identity.id
-        }
-        {
-          name: 'genesis-secret'
-          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${genesisSecretName}'
-          identity: identity.id
-        }
-        {
-          name: 'llm-key'
-          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${llmSecretName}'
-          identity: identity.id
-        }
-      ]
+      secrets: concat(baseSecrets, llmSecrets)
     }
     template: {
       containers: [
@@ -127,20 +163,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'api'
           // Provisioning must retain the serving image; azd deploy creates the candidate revision.
           image: existingContainerImage
-          env: [
-            { name: 'GENESIS_ENV', value: 'production' }
-            { name: 'GENESIS_DB', secretRef: 'database-url' }
-            { name: 'GENESIS_API_KEYS', secretRef: 'api-keys' }
-            { name: 'GENESIS_SECRET_KEY', secretRef: 'genesis-secret' }
-            { name: 'GENESIS_CORS_ORIGINS', value: 'https://${name}.${environment.properties.defaultDomain}' }
-            { name: 'GENESIS_MAX_CONCURRENT_BUILDS', value: '2' }
-            { name: 'GENESIS_MAX_QUEUED_BUILDS', value: '20' }
-            { name: 'GENESIS_LLM_PROVIDER', value: llmProvider }
-            { name: 'GENESIS_LLM_MODEL', value: llmModel }
-            { name: 'GENESIS_LLM_API_KEY', secretRef: 'llm-key' }
-            { name: 'AZURE_OPENAI_ENDPOINT', value: azureOpenAIEndpoint }
-            { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: applicationInsightsConnectionString }
-          ]
+          env: concat(baseEnvironment, llmEnvironment)
           resources: {
             cpu: json('0.5')
             memory: '1Gi'

@@ -119,6 +119,7 @@ curl http://localhost:8000/v1/builds/<build_id>/deploy-package
 docker build -t genesis-engine:0.4.0 .
 docker run -p 8000:8000 \
   -e GENESIS_LLM_PROVIDER=azure_openai \
+  -e GENESIS_LLM_AUTH_MODE=api_key \
   -e GENESIS_LLM_API_KEY=$GENESIS_LLM_API_KEY \
   -e AZURE_OPENAI_ENDPOINT=$AZURE_OPENAI_ENDPOINT \
   genesis-engine:0.4.0
@@ -135,6 +136,7 @@ services:
     environment:
       GENESIS_LLM_PROVIDER: ${GENESIS_LLM_PROVIDER:-azure_openai}
       GENESIS_LLM_MODEL: ${GENESIS_LLM_MODEL}
+      GENESIS_LLM_AUTH_MODE: ${GENESIS_LLM_AUTH_MODE:-api_key}
       GENESIS_LLM_API_KEY: ${GENESIS_LLM_API_KEY}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
       GENESIS_API_KEYS: ${GENESIS_API_KEYS}      # optional: enables auth
@@ -153,6 +155,8 @@ ACR, Key Vault, managed identity, and Log Analytics workspace, and provisions Po
 Flexible Server plus workspace-based Application Insights. The app remains in East US 2;
 `AZURE_POSTGRES_LOCATION` is independently configurable and currently targets Central US
 because this subscription is restricted from provisioning PostgreSQL in East US 2.
+The Container App uses its user-assigned managed identity for Foundry inference with the
+least-privilege `Cognitive Services OpenAI User` role; no model API key is required.
 
 ```bash
 # Configure the AZD values described in .azure/deployment-plan.md, including the
@@ -177,6 +181,7 @@ Operational release, rollback, credential-rotation, and restore procedures are i
 kubectl create deployment genesis --image=<registry>/genesis-engine:0.4.0
 kubectl set env deployment/genesis \
   GENESIS_LLM_PROVIDER=anthropic GENESIS_LLM_MODEL=<model> \
+  GENESIS_LLM_AUTH_MODE=api_key \
   GENESIS_LLM_API_KEY=<key>
 kubectl expose deployment genesis --port=80 --target-port=8000 --type=LoadBalancer
 ```
@@ -202,10 +207,12 @@ All configuration is via environment variables. Development remains zero-config.
 | `GENESIS_MAX_QUEUED_BUILDS` | `20` | Process-local admission capacity |
 | `GENESIS_LLM_PROVIDER` | `auto` | Primary provider: `azure_openai` or `anthropic` |
 | `GENESIS_LLM_MODEL` | provider default | Deployment/model name |
-| `GENESIS_LLM_API_KEY` | — | Provider-neutral primary API key |
+| `GENESIS_LLM_AUTH_MODE` | `auto` | Azure authentication: `managed_identity`, `default_credential`, or `api_key` |
+| `GENESIS_LLM_API_KEY` | — | Provider-neutral API key when `GENESIS_LLM_AUTH_MODE=api_key` |
 | `AZURE_OPENAI_API_KEY` | — | Legacy/provider-specific Azure OpenAI key |
-| `AZURE_OPENAI_ENDPOINT` | — | Required for Azure OpenAI |
-| `AZURE_OPENAI_API_VERSION` | `2024-12-01-preview` | Azure OpenAI API version |
+| `AZURE_OPENAI_ENDPOINT` | — | Foundry v1 endpoint ending in `/openai/v1/` |
+| `AZURE_OPENAI_TOKEN_SCOPE` | `https://ai.azure.com/.default` | Microsoft Entra token audience |
+| `AZURE_CLIENT_ID` | — | User-assigned managed identity client ID in Azure |
 | `ANTHROPIC_API_KEY` | — | Legacy/provider-specific Anthropic key |
 | `ANTHROPIC_MODEL` | Claude Sonnet | Anthropic model when generic model is unset |
 | `GEMINI_API_KEY` | — | Optional model provider (routing) |

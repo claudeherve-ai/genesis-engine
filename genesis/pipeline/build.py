@@ -81,6 +81,30 @@ Guidelines:
 - Tools should have realistic schemas with proper JSON Schema definitions
 - Skills should cover specific procedural knowledge the agent needs
 - coordination_rules should match the architecture's topology and escalation paths
+- Define a machine-enforceable JSON handoff envelope and outcome-specific
+  payload fields in each system prompt or skill, including required, nullable,
+  and enumerated fields
+- Keep external ingress separate from internal handoffs: the front-door agent
+  must accept the user's ordinary natural-language request and normalize it into
+  the internal envelope. It must not reject first-turn user input merely because
+  internal correlation, idempotency, or message-type fields are absent
+- Apply strict schema rejection to agent-to-agent envelopes, not raw user input.
+  Human-facing agents must likewise normalize free-form and partial replies
+  before resuming strict internal processing
+- Define deterministic malformed-input handling, correlation identifiers,
+  retry/idempotency behavior, and a safe fallback recipient
+- Every entity later referenced by identifier (for example an escalation,
+  correction, claim, approval, or task) must receive a stable unique ID when it
+  is first created; downstream agents must consume the same ID
+- Define explicit terminal outcomes and ensure the routed recipient has a
+  matching input contract for recording completion without re-entering the
+  workflow
+- Assign required status, severity, and priority enums to every routable item;
+  routing must never depend on an optional or undefined classification
+- For correction loops, distinguish editorial corrections from planning or
+  factual corrections and route each to the appropriate agent
+- When a human participant is modeled, define how free-form, partial, declined,
+  or uncorrelated responses are normalized before automated processing resumes
 - config_yaml should be a valid YAML string for the target platform
 - The "agents" array MUST contain exactly one entry per agent in the architecture"""
 
@@ -101,6 +125,10 @@ Guidelines:
 - Tools should have realistic JSON Schema definitions
 - Skills should cover specific procedural knowledge
 - coordination_rules should include handoff_format, shared_context, escalation_path
+- Include explicit JSON handoff schemas, invalid-input handling, safe fallbacks,
+  natural-language ingress normalization, stable entity IDs, terminal outcomes,
+  total priority/routing rules, correction routing, and human-response
+  normalization where applicable
 - config_yaml should be a valid YAML string for agentsystem-compatible format"""
 
 MAX_RETRIES = 3

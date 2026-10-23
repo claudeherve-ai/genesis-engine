@@ -143,6 +143,57 @@ def test_route_zero_overlap_falls_back_to_first():
     assert routed.name == "fallback_agent"
 
 
+def test_route_uses_full_agent_contract():
+    rt = AgentRuntime(FakeLLM(const("ANSWER: ok")))
+    agents = [
+        AgentDefinition(
+            name="writing_agent",
+            role="Draft project updates",
+            system_prompt="Write a clear project update from supplied facts.",
+        ),
+        AgentDefinition(
+            name="review_agent",
+            role="Review project updates",
+            system_prompt=(
+                "Reject unsupported claims and check factual grounding before "
+                "approving a draft."
+            ),
+        ),
+    ]
+
+    routed = rt._route(
+        "Reject this unsupported claim before approving the draft.",
+        agents,
+    )
+
+    assert routed.name == "review_agent"
+
+
+@pytest.mark.asyncio
+async def test_sequential_topology_does_not_apply_router_penalty():
+    llm = FakeLLM(const("ANSWER: approve grounded draft"))
+    rt = AgentRuntime(llm, topology="sequential")
+    agents = [
+        make_agent("writing_agent", "Write project updates"),
+        make_agent("review_agent", "Review grounded drafts"),
+    ]
+    scenarios = [
+        TestScenario(
+            name="review",
+            input="Please review this project update.",
+            expected_outputs=["approve", "grounded"],
+            route_to="review_agent",
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert result.agent_name == "review_agent"
+    assert result.routing_correct is True
+    assert result.passed is True
+
+
 # ── Deterministic scoring (expected_outputs) ────────────────────────────────
 
 
@@ -185,6 +236,35 @@ async def test_execution_fails_when_phrases_missing():
     assert r.expected_found == 0
     assert r.score == pytest.approx(0.0)
     assert r.passed is False
+
+
+@pytest.mark.asyncio
+async def test_execution_accepts_semantically_equivalent_requirements():
+    def responder(system: str, _user: str) -> str:
+        if "strict test evaluator" in system:
+            return (
+                '{"results":['
+                '{"requirement":"human escalation","met":true,'
+                '"reason":"The answer routes to a person."}]}'
+            )
+        return "ANSWER: Route this case to a person for clarification."
+
+    rt = AgentRuntime(FakeLLM(responder))
+    agents = [make_agent("planning_agent", "Plan grounded updates")]
+    scenarios = [
+        TestScenario(
+            name="missing_fact",
+            input="The audience is not specified.",
+            expected_outputs=["human escalation"],
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert result.expected_found == 1
+    assert result.passed is True
+    assert result.metadata["semantic_requirement_judge"] is True
 
 
 # ── Tool execution (instrumented) ────────────────────────────────────────────

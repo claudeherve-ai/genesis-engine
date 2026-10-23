@@ -28,6 +28,7 @@ from genesis.models.agent import (
 )
 from genesis.models.test_results import TestResults, TestFailure
 from genesis.adapters.base import DeploymentResult
+from genesis.llm.provider import LLMResponse
 
 
 # ── Shared helpers ──────────────────────────────────────────────────────────
@@ -178,6 +179,11 @@ def orchestrator(mock_llm, mock_repos, mock_target):
     orch._build_stage.run = AsyncMock(return_value=make_agents())
     orch._test_stage.run = AsyncMock(return_value=make_test_results())
     orch._deploy_stage.run = AsyncMock(return_value=make_deployment_result())
+    mock_llm.complete.return_value = LLMResponse(
+        content='{"passed": true, "score": 0.95, "issues": [], "agents": []}',
+        model="fake",
+        usage={},
+    )
 
     return orch
 
@@ -376,8 +382,7 @@ class TestRetryLoop:
         assert len(feedbacks_received[1].failures) == 1
 
     async def test_max_retries_exhausted(self, orchestrator, persisted_build):
-        """When max retries are exhausted, pipeline still proceeds to DEPLOY
-        with the last test results (graceful degradation)."""
+        """When max retries are exhausted, the quality gate fails closed."""
         test_results_fail = make_test_results(overall_score=0.60, passed=False)
 
         orch = orchestrator
@@ -390,10 +395,11 @@ class TestRetryLoop:
 
         result = await orch.run_pipeline(persisted_build)
 
-        # Pipeline completes (proceeds to deploy even after max retries)
-        assert result.status == BuildStatus.COMPLETED
+        assert result.status == BuildStatus.FAILED
+        assert "TEST quality gate failed" in result.error
         assert result.test_results is not None
         assert result.retries == 3
+        orchestrator._deploy_stage.run.assert_not_called()
 
     async def test_retry_respects_custom_threshold(self, orchestrator, persisted_build):
         """Custom threshold (0.90) should trigger retry when score is 0.85."""
@@ -501,6 +507,59 @@ class TestErrorHandling:
 
         assert result.status == BuildStatus.FAILED
         assert "Deployment target unreachable" in result.error
+
+    async def test_verification_failure_blocks_deploy(
+        self, orchestrator, persisted_build
+    ):
+        with patch(
+            "genesis.orchestrator.state_machine.verify_agents",
+            new=AsyncMock(
+                return_value={
+                    "passed": False,
+                    "score": 0.4,
+                    "issues": ["incomplete handoff contract"],
+                    "agents": [],
+                }
+            ),
+        ):
+            result = await orchestrator.run_pipeline(persisted_build)
+
+        assert result.status == BuildStatus.FAILED
+        assert "Verification quality gate failed" in result.error
+        orchestrator._deploy_stage.run.assert_not_called()
+
+    async def test_verification_feedback_rebuilds_then_deploys(
+        self, orchestrator, persisted_build
+    ):
+        failed = {
+            "passed": False,
+            "score": 0.7,
+            "issues": ["handoff path is incomplete"],
+            "agents": [],
+        }
+        passed = {
+            "passed": True,
+            "score": 0.9,
+            "issues": [],
+            "agents": [],
+        }
+
+        with patch(
+            "genesis.orchestrator.state_machine.verify_agents",
+            new=AsyncMock(side_effect=[failed, passed]),
+        ):
+            result = await orchestrator.run_pipeline(persisted_build)
+
+        assert result.status == BuildStatus.COMPLETED
+        assert result.retries == 1
+        assert orchestrator._build_stage.run.await_count == 2
+        verification_feedback = (
+            orchestrator._build_stage.run.await_args_list[1].kwargs["feedback"]
+        )
+        assert verification_feedback["quality_gate"] == "verification"
+        assert verification_feedback["issues"] == [
+            "handoff path is incomplete"
+        ]
 
     async def test_partial_artifacts_preserved_on_failure(self, orchestrator, persisted_build):
         """Artifacts from stages that completed before failure are preserved."""

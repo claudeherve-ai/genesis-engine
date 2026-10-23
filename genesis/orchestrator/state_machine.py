@@ -132,23 +132,41 @@ class Orchestrator:
             artifacts["architecture"] = architecture.model_dump()
 
             # --- Stages 3+4: BUILD ↔ TEST retry loop ---
-            agents, test_results, retries = await self._run_build_test_loop(
+            agents, test_results, verification, retries = (
+                await self._run_build_test_loop(
                 build, architecture, retries
+            )
             )
             artifacts["agents"] = [a.model_dump() for a in agents]
             build.test_results = test_results.model_dump()
             build.retries = retries
             if test_results.transcripts:
                 artifacts["test_transcripts"] = test_results.transcripts
+            if not test_results.passed:
+                raise RuntimeError(
+                    "TEST quality gate failed after "
+                    f"{retries} retries: score "
+                    f"{test_results.overall_score:.2f} is below "
+                    f"{self.test_threshold:.2f}"
+                )
 
             # --- Verification: double-check agent quality ---
-            verification = await verify_agents(
-                self.llm,
-                artifacts["agents"],
-                {"topology": architecture.topology},
-            )
+            if verification is None:
+                raise RuntimeError("Verification did not produce a result")
             artifacts["verification"] = verification
             logger.info("Verification complete — score=%.2f", verification.get("score", 0))
+            verification_score = float(verification.get("score", 0))
+            if (
+                verification.get("passed") is not True
+                or verification_score < self.test_threshold
+            ):
+                raise RuntimeError(
+                    "Verification quality gate failed after "
+                    f"{retries} retries: passed="
+                    f"{verification.get('passed')!r}, score="
+                    f"{verification_score:.2f}, threshold="
+                    f"{self.test_threshold:.2f}"
+                )
 
             # --- Human-in-the-loop approval gate (optional) ---
             # When the target config opts in, pause exactly once before deploy.
@@ -230,14 +248,18 @@ class Orchestrator:
         build: Build,
         architecture: AgentArchitecture,
         retries: int,
-    ) -> tuple[List[AgentDefinition], TestResults, int]:
-        """Execute the BUILD → TEST cycle with retry loop.
+    ) -> tuple[
+        List[AgentDefinition],
+        TestResults,
+        Optional[Dict[str, Any]],
+        int,
+    ]:
+        """Execute the BUILD → TEST → VERIFY cycle with retry loop.
 
-        If TEST score is below threshold and retries remain, feeds failure
-        feedback back into BUILD and re-runs TEST. Returns the final agents,
-        test results, and retry count.
+        If TEST or verification is below threshold and retries remain, feeds
+        the evidence back into BUILD and re-runs both gates.
         """
-        feedback: Optional[TestResults] = None
+        feedback: Optional[Any] = None
 
         # Provide the TEST stage with concrete, executable scenarios so it runs
         # agents for real. Reset afterwards so the stage instance stays clean.
@@ -246,6 +268,8 @@ class Orchestrator:
         ]
         if hasattr(self._test_stage, "set_scenarios"):
             self._test_stage.set_scenarios(scenarios)
+        if hasattr(self._test_stage, "set_topology"):
+            self._test_stage.set_topology(architecture.topology)
 
         try:
             while True:
@@ -280,7 +304,49 @@ class Orchestrator:
                 )
 
                 if test_results.passed:
-                    return agents, test_results, retries
+                    verification = await verify_agents(
+                        self.llm,
+                        [a.model_dump() for a in agents],
+                        {"topology": architecture.topology},
+                    )
+                    verification_score = float(verification.get("score", 0))
+                    verification_passed = (
+                        verification.get("passed") is True
+                        and verification_score >= self.test_threshold
+                    )
+                    if verification_passed:
+                        return agents, test_results, verification, retries
+
+                    if retries < self.max_retries:
+                        retries += 1
+                        feedback = {
+                            "quality_gate": "verification",
+                            "passed": verification.get("passed"),
+                            "score": verification_score,
+                            "threshold": self.test_threshold,
+                            "issues": verification.get("issues", []),
+                            "agent_feedback": verification.get("agents", []),
+                        }
+                        logger.warning(
+                            "BUILD retry %d/%d from verification — "
+                            "build=%s score=%.2f threshold=%.2f",
+                            retries,
+                            self.max_retries,
+                            build.id,
+                            verification_score,
+                            self.test_threshold,
+                        )
+                        continue
+
+                    logger.error(
+                        "Verification retries exhausted — build=%s "
+                        "passed=%s score=%.2f threshold=%.2f",
+                        build.id,
+                        verification.get("passed"),
+                        verification_score,
+                        self.test_threshold,
+                    )
+                    return agents, test_results, verification, retries
 
                 # Not passed — can we retry?
                 if retries < self.max_retries:
@@ -296,18 +362,20 @@ class Orchestrator:
                     )
                     continue
 
-                # Max retries exhausted, but return what we have.
-                # Caller can decide whether to fail the whole pipeline or deploy.
+                # Return the final result so the caller can persist the evidence
+                # before enforcing the fail-closed quality gate.
                 logger.error(
                     "BUILD retries exhausted — build=%s score=%.2f threshold=%.2f",
                     build.id,
                     test_results.overall_score,
                     self.test_threshold,
                 )
-                return agents, test_results, retries
+                return agents, test_results, None, retries
         finally:
             if hasattr(self._test_stage, "set_scenarios"):
                 self._test_stage.set_scenarios([])
+            if hasattr(self._test_stage, "set_topology"):
+                self._test_stage.set_topology("router")
 
     async def _run_deploy(
         self,

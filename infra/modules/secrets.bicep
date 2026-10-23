@@ -9,6 +9,7 @@ param postgresConnectionString string
 param genesisApiKeys string
 @secure()
 param genesisSecretKey string
+param llmAuthMode string
 @secure()
 param llmApiKey string
 
@@ -45,7 +46,7 @@ resource genesisSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   }
 }
 
-resource llmSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+resource llmSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (llmAuthMode == 'api_key') {
   parent: keyVault
   name: 'genesis-llm-api-key'
   tags: secretTags
@@ -57,4 +58,4 @@ resource llmSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
 output postgresSecretName string = postgresSecret.name
 output apiKeysSecretName string = apiKeysSecret.name
 output genesisSecretName string = genesisSecret.name
-output llmSecretName string = llmSecret.name
+output llmSecretName string = llmAuthMode == 'api_key' ? llmSecret.name : ''

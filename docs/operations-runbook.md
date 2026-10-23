@@ -8,7 +8,9 @@ require an approved change window and a tested rollback owner.
 
 1. Confirm `.azure/deployment-plan.md` is `Validated`.
 2. Confirm CI passes tests, Bicep compilation, and image build.
-3. Rotate the exposed legacy Azure AI credential before creating the new revision.
+3. Confirm production inference uses managed identity and has no dependency on
+   the exposed legacy Azure AI credential. Revoke exposed keys through a
+   separately approved credential-change procedure.
 4. Confirm PostgreSQL backup retention and restore access.
 5. Capture the current serving image and healthy revision in
    `AZURE_EXISTING_CONTAINER_IMAGE` and `AZURE_PRODUCTION_REVISION_NAME`.
@@ -16,7 +18,13 @@ require an approved change window and a tested rollback owner.
    `azd deploy api --no-prompt`; never use `azd up` for this release.
 7. Confirm the new revision has 0% traffic before probing it.
 8. Probe `/health`, `/ready`, and authenticated `/v1/session` on the revision FQDN.
-9. Shift traffic 10%, 50%, then 100% while watching errors, latency, queue depth, and LLM cost.
+9. Run a representative end-to-end build and require both the TEST and independent
+   verification gates to pass. Failed or unparseable verification fails closed.
+10. Shift traffic 10%, 50%, then 100% while watching errors, latency, queue depth,
+    and LLM cost.
+11. After a successful cutover, deactivate obsolete revisions, set
+    `GENESIS_PRESERVE_LEGACY_LLM_SECRET=false`, remove the `llm-key` Container App
+    secret, unset `GENESIS_LLM_API_KEY` from AZD, and re-run provisioning.
 
 ## Required deployment configuration
 
@@ -29,20 +37,27 @@ require an approved change window and a tested rollback owner.
 | `GENESIS_CORS_ORIGINS` | Explicit HTTPS origin |
 | `GENESIS_LLM_PROVIDER` | `azure_openai` or `anthropic` |
 | `GENESIS_LLM_MODEL` | Valid deployment/model for the selected provider |
-| `GENESIS_LLM_API_KEY` | Key Vault-backed secret |
-| `AZURE_OPENAI_ENDPOINT` | Required only for Azure OpenAI |
+| `GENESIS_LLM_AUTH_MODE` | `managed_identity` |
+| `AZURE_OPENAI_ENDPOINT` | Foundry v1 endpoint ending in `/openai/v1/` |
+| `AZURE_OPENAI_TOKEN_SCOPE` | `https://ai.azure.com/.default` |
+| `AZURE_CLIENT_ID` | User-assigned Container App identity client ID |
+| `AZURE_FOUNDRY_RESOURCE_GROUP` | Resource group containing the Foundry account |
+| `AZURE_FOUNDRY_ACCOUNT_NAME` | Foundry account used for inference |
+| `AZURE_FOUNDRY_ROLE_ASSIGNMENT_NAME` | `Cognitive Services OpenAI User` assignment GUID |
 | `AZURE_POSTGRES_LOCATION` | `centralus`; app resources remain in East US 2 |
 | `AZURE_ACR_PULL_ROLE_ASSIGNMENT_NAME` | Existing managed-identity `AcrPull` assignment GUID |
 | `AZURE_KEY_VAULT_ROLE_ASSIGNMENT_NAME` | Existing Key Vault assignment GUID |
 
-## Credential rotation
+## Foundry managed-identity verification
 
-1. Create a replacement key in the provider control plane.
-2. Update the `genesis-llm-api-key` Key Vault secret as a new version.
-3. Create a new Container Apps revision that references the secret.
-4. Verify the revision-specific `/ready` endpoint and run an authenticated build.
+1. Resolve the Container App user-assigned identity principal ID.
+2. Confirm it has `Cognitive Services OpenAI User` at the Foundry account scope.
+3. Confirm the revision has `GENESIS_LLM_AUTH_MODE=managed_identity`,
+   `AZURE_CLIENT_ID`, and the Foundry v1 endpoint.
+4. Probe the revision-specific `/ready` endpoint and run an authenticated build.
 5. Shift traffic only after successful verification.
-6. Revoke the old provider key and confirm requests continue to succeed.
+6. Confirm no `GENESIS_LLM_API_KEY` environment variable or `llm-key` secret is
+   attached to the new revision.
 
 Never print, export, or paste secret values into command history, logs, issues, or pull
 requests.
@@ -62,6 +77,12 @@ The Bicep template keeps 100% traffic on `AZURE_PRODUCTION_REVISION_NAME` and us
 the candidate revision to 0% traffic, probe its revision-specific HTTPS endpoint, and
 only then move traffic through 10%, 50%, and 100%. Any failed gate restores 100% traffic
 to the recorded production revision.
+
+After 100% cutover, persist the candidate image and revision as the new AZD production
+state. Deactivate rollback revisions before removing `llm-key`; Azure rejects secret
+removal while any active revision still references it. Re-provision with
+`GENESIS_PRESERVE_LEGACY_LLM_SECRET=false`, then verify that the only active revision is
+healthy at 100% traffic and that neither the secret nor `GENESIS_LLM_API_KEY` exists.
 
 PostgreSQL runs in Central US because the subscription has an offer restriction for
 PostgreSQL Flexible Server in East US 2. This introduces cross-region database latency and

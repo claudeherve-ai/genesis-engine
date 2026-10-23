@@ -11,17 +11,24 @@
     "existingKeyVaultName": { "value": "${AZURE_KEY_VAULT_NAME}" },
     "existingIdentityName": { "value": "${AZURE_MANAGED_IDENTITY_NAME}" },
     "existingLogAnalyticsWorkspaceName": { "value": "${AZURE_LOG_ANALYTICS_WORKSPACE_NAME}" },
+    "foundryResourceGroupName": { "value": "${AZURE_FOUNDRY_RESOURCE_GROUP}" },
+    "foundryAccountName": { "value": "${AZURE_FOUNDRY_ACCOUNT_NAME}" },
+    "foundryRoleAssignmentName": { "value": "${AZURE_FOUNDRY_ROLE_ASSIGNMENT_NAME}" },
     "existingAcrPullRoleAssignmentName": { "value": "${AZURE_ACR_PULL_ROLE_ASSIGNMENT_NAME}" },
     "existingKeyVaultRoleAssignmentName": { "value": "${AZURE_KEY_VAULT_ROLE_ASSIGNMENT_NAME}" },
     "existingContainerImage": { "value": "${AZURE_EXISTING_CONTAINER_IMAGE}" },
     "productionRevisionName": { "value": "${AZURE_PRODUCTION_REVISION_NAME}" },
     "llmProvider": { "value": "${GENESIS_LLM_PROVIDER}" },
     "llmModel": { "value": "${GENESIS_LLM_MODEL}" },
+    "llmAuthMode": { "value": "${GENESIS_LLM_AUTH_MODE}" },
+    "preserveLegacyLlmSecret": { "value": "${GENESIS_PRESERVE_LEGACY_LLM_SECRET=false}" },
+    "legacyLlmSecretName": { "value": "${GENESIS_LEGACY_LLM_SECRET_NAME=genesis-llm-api-key}" },
     "azureOpenAIEndpoint": { "value": "${AZURE_OPENAI_ENDPOINT}" },
+    "azureOpenAITokenScope": { "value": "${AZURE_OPENAI_TOKEN_SCOPE}" },
     "postgresAdminLogin": { "value": "${POSTGRES_ADMIN_LOGIN}" },
     "postgresAdminPassword": { "value": "${POSTGRES_ADMIN_PASSWORD}" },
     "genesisApiKeys": { "value": "${GENESIS_API_KEYS}" },
     "genesisSecretKey": { "value": "${GENESIS_SECRET_KEY}" },
-    "llmApiKey": { "value": "${GENESIS_LLM_API_KEY}" }
+    "llmApiKey": { "value": "${GENESIS_LLM_API_KEY=}" }
   }
 }

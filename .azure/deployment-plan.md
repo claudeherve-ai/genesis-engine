@@ -3,6 +3,7 @@
 > **Status:** Deployed
 
 Generated: 2026-07-15
+Current migration update: 2026-10-23
 
 ---
 
@@ -12,7 +13,7 @@ Generated: 2026-07-15
 
 **Path:** Modernize Existing
 
-**Deployment boundary:** Prepare and validate all repository artifacts first. Production deployment remains approval-gated and uses Azure Container Apps revisions with an immediate rollback path.
+**Deployment boundary:** Repository validation and the approved production rollout are complete. Future releases remain approval-gated and use Azure Container Apps revisions with an immediate rollback path.
 
 ---
 
@@ -370,7 +371,112 @@ Production deployment completed successfully at 2026-08-02T13:02:28-07:00:
 
 ---
 
-## 13. Files to Generate or Modify
+## 13. GPT-5.6 Terra Keyless Migration
+
+**Goal:** Replace the production GPT-5.4 API-key integration with the existing
+`gpt-5.6-terra` Foundry deployment using the Container App's user-assigned
+managed identity.
+
+### Confirmed Azure context
+
+| Item | Value |
+|------|-------|
+| Subscription | `Claude` |
+| Application resource group | `rg-agentsystem-prod` |
+| Foundry resource group | `newautonomous_agents_rg` |
+| Foundry account | `tedcherve-6038-resource` |
+| Container App identity | `id-agentsystem-prod` |
+| Model deployment | `gpt-5.6-terra` |
+| Foundry endpoint | `https://tedcherve-6038-resource.services.ai.azure.com/openai/v1/` |
+| Authentication | User-assigned managed identity |
+| Inference role | `Cognitive Services OpenAI User` at Foundry account scope |
+
+The role assignment is present and uses GUID
+`0b39cec0-48ed-4349-a466-a83764ebb674`. Production traffic and the serving
+revision remain unchanged during preparation.
+
+### Prepared changes
+
+- Replace `AsyncAzureOpenAI` and dated API versions with `AsyncOpenAI` and the
+  Foundry v1 Responses API.
+- Use `DefaultAzureCredential` for local development and
+  `ManagedIdentityCredential` with `AZURE_CLIENT_ID` in production.
+- Use the Microsoft Entra audience `https://ai.azure.com/.default`.
+- Raise dependency floors to `openai>=1.106.0` and `azure-identity>=1.25.0`.
+- Make the model API-key secret optional and omit it from managed-identity
+  Container App revisions.
+- Manage the Foundry inference role through a dedicated Bicep module.
+- Add CI verification for role propagation.
+- Update generated local runtimes and documentation to use the v1 contract.
+
+### Preparation proof
+
+- `python -m pytest -q` — **419 passed**, with the 27 previously documented warnings.
+- `az bicep build --file infra/main.bicep --stdout` — passed.
+- `python -m pip check` — no broken requirements.
+- Official `azure.yaml` stable-schema validation — passed.
+- `azd version` — 1.37.1; authentication resolves subscription `Claude` in
+  tenant `f53a7e18-79b6-4a04-80f7-83ee0544b07d`.
+- `azd provision --preview --no-prompt` — passed in 52 seconds. The preview
+  retains the existing resource group and shared resources, proposes only the
+  expected Container App configuration update plus previously managed
+  PostgreSQL/Application Insights normalization, and applies no changes.
+- `azd package --no-prompt` — passed and built
+  `genesis-engine/api-genesis-engine-v8k2:azd-deploy-1792776279`.
+- Azure Policy review — six Defender/data-protection assignments are present;
+  none restrict the planned Container App, managed identity, RBAC, region, or
+  Foundry configuration. The Azure Policy MCP request used a mismatched cached
+  tenant, so the same read-only assignment inventory was completed with the
+  authenticated Azure CLI in the approved tenant.
+- Static RBAC verification — `AcrPull` is scoped to the existing registry,
+  `Key Vault Secrets User` is scoped to the existing vault, and `Cognitive
+  Services OpenAI User` is scoped to the specific Foundry account. No generic
+  Owner or Contributor role is granted to the application identity.
+- Live RBAC query — exactly one `Cognitive Services OpenAI User` assignment at
+  the Foundry account scope for the Container App identity.
+- Live production check — revision `genesis-engine--azd-1785700686` remains at
+  100% traffic and continues using GPT-5.4; no production revision was changed.
+
+### Deployment and rollback
+
+1. Run Azure validation and an ARM what-if using the updated AZD environment.
+2. Provision the idempotent Foundry role and keyless Container App configuration
+   while retaining 100% traffic on the current healthy revision.
+3. Deploy the new image as an inactive revision.
+4. Verify `/health`, `/ready`, authenticated `/v1/session`, and a representative
+   end-to-end build against the revision-specific URL.
+5. Confirm the candidate has no model API-key environment variable or Key Vault
+   reference.
+6. Shift traffic 10% -> 50% -> 100% only after all gates pass.
+7. On failure, restore 100% traffic to `genesis-engine--azd-1785700686`.
+
+### Terra deployment proof
+
+- **Serving revision:** `genesis-engine--terrafix13` at 100% traffic.
+- **Image:** `acragentsystemow0scq.azurecr.io/genesis-engine/api-genesis-engine-v8k2:terra-mi-1792776279-fix13`.
+- **Image digest:** `sha256:3e9cd4e51177350745d05ace021df05828bc1a254ef37b18197794d2240475b5`.
+- **Representative build:** `70d463d0-eaae-4293-8993-c71bb8b89cdd`.
+- **Quality gates:** TEST score `1.00`, verification score `0.84`, both passed.
+- **Progressive delivery:** 10%, 50%, and 100% stages each passed repeated
+  liveness, readiness, and authenticated-session checks with no Application
+  Insights exceptions or high-severity traces.
+- **Identity:** exactly one `AcrPull`, one `Key Vault Secrets User`, and one
+  `Cognitive Services OpenAI User` assignment remain at their least-privilege
+  scopes.
+- **Credential cleanup:** obsolete revisions are inactive; the Container App
+  has no `llm-key` secret and the serving revision has no
+  `GENESIS_LLM_API_KEY`. AZD no longer stores that model-key variable and is
+  pinned to the Terra image and production revision.
+- **Infrastructure reconciliation:** final `azd provision --no-prompt`
+  succeeded with `GENESIS_PRESERVE_LEGACY_LLM_SECRET=false`; post-provision
+  checks confirmed one healthy active revision at 100% traffic.
+- **Remaining security action:** revoke the user-exposed Foundry account key
+  through an explicitly approved credential rotation. Production does not use
+  or require that key.
+
+---
+
+## 14. Files to Generate or Modify
 
 | File/Area | Purpose | Status |
 |-----------|---------|--------|
@@ -387,12 +493,12 @@ Production deployment completed successfully at 2026-08-02T13:02:28-07:00:
 
 ---
 
-## 14. Operational Follow-up
+## 15. Operational Follow-up
 
 The release is complete. During normal operations:
 
-1. Retain the previous healthy revision through the production soak window, then deactivate it
-   only through an approved change.
+1. Treat `genesis-engine--terrafix13` as the production baseline and create a
+   new inactive revision for every future release.
 2. Request an East US 2 PostgreSQL offer exception and plan VNet integration plus private
    database connectivity before regional consolidation.
 3. Replace process-local admission control with a durable cross-replica queue before increasing

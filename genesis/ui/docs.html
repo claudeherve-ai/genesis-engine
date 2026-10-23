@@ -243,26 +243,32 @@ docker compose logs -f genesis</button></div>
 
     <section class="doc" id="azure">
       <h2><span class="ic">☁️</span> Deploy to Azure Container Apps</h2>
-      <p class="sub">Production-grade serverless containers with scale-to-zero.</p>
+      <p class="sub">Production deployment uses a user-assigned managed identity, so the application stores no model API key.</p>
       <div class="code"><button class="copy" onclick="cp(this)"><span class="cm"># 1. push image to Azure Container Registry</span>
 az acr build -r <span class="s">&lt;registry&gt;</span> -t genesis-engine:latest .
 
-<span class="cm"># 2. create the Container App</span>
+<span class="cm"># 2. create the Container App with a user-assigned identity</span>
 az containerapp up \
   --name genesis-engine \
   --resource-group <span class="s">&lt;rg&gt;</span> \
   --image <span class="s">&lt;registry&gt;</span>.azurecr.io/genesis-engine:latest \
   --target-port 8000 --ingress external \
-  --env-vars GENESIS_PORT=8000
+  --user-assigned <span class="s">&lt;identity-resource-id&gt;</span> \
+  --env-vars GENESIS_PORT=8000 \
+             GENESIS_LLM_PROVIDER=azure_openai \
+             GENESIS_LLM_MODEL=gpt-5.6-terra \
+             GENESIS_LLM_AUTH_MODE=managed_identity \
+             AZURE_CLIENT_ID=<span class="s">&lt;identity-client-id&gt;</span> \
+             AZURE_OPENAI_ENDPOINT=<span class="s">&lt;foundry-endpoint&gt;</span>/openai/v1/ \
+             AZURE_OPENAI_TOKEN_SCOPE=https://ai.azure.com/.default
 
-<span class="cm"># 3. set secrets securely (recommended)</span>
-az containerapp secret set -n genesis-engine -g <span class="s">&lt;rg&gt;</span> \
-  --secrets llm-key=<span class="s">&lt;key&gt;</span> fernet=<span class="s">&lt;fernet&gt;</span>
-az containerapp update -n genesis-engine -g <span class="s">&lt;rg&gt;</span> \
-  --set-env-vars GENESIS_LLM_PROVIDER=anthropic \
-                 GENESIS_LLM_API_KEY=secretref:llm-key \
-                 GENESIS_SECRET_KEY=secretref:fernet</button></div>
-      <div class="note warn"><b>Never bake secrets into the image.</b> Use Container App secrets or Azure Key Vault references, and store API keys with <code>GENESIS_API_KEYS</code> to lock down the endpoint.</div>
+<span class="cm"># 3. grant least-privilege inference access</span>
+az role assignment create \
+  --assignee-object-id <span class="s">&lt;identity-principal-id&gt;</span> \
+  --assignee-principal-type ServicePrincipal \
+  --role <span class="s">"Cognitive Services OpenAI User"</span> \
+  --scope <span class="s">&lt;foundry-account-resource-id&gt;</span></button></div>
+      <div class="note warn"><b>Do not configure a model key in production.</b> Keep application access secrets in Key Vault, but authenticate Foundry inference through managed identity and narrowly scoped Azure RBAC.</div>
     </section>
 
     <section class="doc" id="k8s">
@@ -329,8 +335,11 @@ curl http://localhost:8000/v1/tools</button></div>
         <tr><td><code>GENESIS_DB</code></td><td>Database URL (SQLite)</td><td><code>sqlite:///genesis.db</code></td></tr>
         <tr><td><code>GENESIS_LLM_PROVIDER</code></td><td><code>azure_openai</code> or <code>anthropic</code></td><td><code>auto</code></td></tr>
         <tr><td><code>GENESIS_LLM_MODEL</code></td><td>Provider deployment/model name</td><td><i>provider default</i></td></tr>
-        <tr><td><code>GENESIS_LLM_API_KEY</code></td><td>Provider-neutral API key</td><td><i>unset → offline</i></td></tr>
-        <tr><td><code>AZURE_OPENAI_ENDPOINT</code></td><td>Required for Azure OpenAI</td><td><i>unset</i></td></tr>
+        <tr><td><code>GENESIS_LLM_AUTH_MODE</code></td><td><code>managed_identity</code>, <code>default_credential</code>, or <code>api_key</code></td><td><code>auto</code></td></tr>
+        <tr><td><code>GENESIS_LLM_API_KEY</code></td><td>Only used in explicit <code>api_key</code> mode</td><td><i>unset</i></td></tr>
+        <tr><td><code>AZURE_OPENAI_ENDPOINT</code></td><td>Foundry endpoint ending in <code>/openai/v1/</code></td><td><i>unset</i></td></tr>
+        <tr><td><code>AZURE_OPENAI_TOKEN_SCOPE</code></td><td>Microsoft Entra token audience</td><td><code>https://ai.azure.com/.default</code></td></tr>
+        <tr><td><code>AZURE_CLIENT_ID</code></td><td>User-assigned managed identity client ID</td><td><i>unset</i></td></tr>
         <tr><td><code>GENESIS_API_KEYS</code></td><td>Enable auth: <code>admin:KEY,user:KEY</code></td><td><i>unset → open</i></td></tr>
         <tr><td><code>GENESIS_SECRET_KEY</code></td><td>Fernet key to encrypt deploy secrets at rest</td><td><i>unset → no-op</i></td></tr>
         <tr><td><code>GENESIS_RATE_LIMIT</code></td><td>Requests/min per key/IP (<code>0</code> disables)</td><td>lenient</td></tr>

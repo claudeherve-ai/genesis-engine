@@ -13,6 +13,7 @@ from typing import Any
 
 from genesis.llm.provider import LLMProvider
 from genesis.models.agent import DomainModel, AgentArchitecture
+from genesis.tools.catalog import list_tools
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,12 @@ Design principles:
 - Provide 5-10 concrete test_scenarios grounded in the domain's intents and
   success criteria. Each scenario MUST be independently checkable: name a
   routing target (route_to), and where possible list expected_outputs
-  (exact substrings) and expected_tools (tools that must actually run)."""
+  (1-3 short phrases or keywords) and expected_tools (tools that must actually
+  run). Default expected_tools to an empty array. A tool is mandatory only when
+  the scenario input explicitly names that exact tool and asks the agent to use
+  it; merely giving an agent access to a tool does not make its use mandatory.
+  Use only tools explicitly listed in the REAL TOOL CATALOG supplied in the user
+  prompt. If no listed tool is explicitly required, leave expected_tools empty."""
 
 STRICTER_RETRY_PROMPT = """You are a systems architect specializing in multi-agent
 systems. Given a domain model, design the optimal agent topology.
@@ -136,6 +142,7 @@ class ArchitectStage:
                     architecture.test_scenarios = self._synthesize_scenarios(
                         domain_model, architecture
                     )
+                self._normalize_catalog_tools(architecture)
                 logger.info(
                     "ARCHITECT stage complete — topology=%s, agents=%d, "
                     "scenarios=%d",
@@ -197,8 +204,57 @@ class ArchitectStage:
             "",
             "Success Criteria:",
             *[f"  - {s}" for s in domain_model.success_criteria],
+            "",
+            "REAL TOOL CATALOG — use only these exact tool names:",
+            *[
+                f"  - {tool.name}: {tool.description}"
+                for tool in list_tools()
+            ],
         ])
         return "\n".join(lines)
+
+    @staticmethod
+    def _normalize_catalog_tools(architecture: AgentArchitecture) -> None:
+        allowed = {tool.name for tool in list_tools()}
+        removed: set[str] = set()
+        non_explicit: set[str] = set()
+
+        for agent in architecture.agents:
+            tools = agent.get("tools", [])
+            if not isinstance(tools, list):
+                tools = []
+            valid = [tool for tool in tools if tool in allowed]
+            removed.update(str(tool) for tool in tools if tool not in allowed)
+            agent["tools"] = valid
+
+        for scenario in architecture.test_scenarios:
+            tools = scenario.get("expected_tools", [])
+            if not isinstance(tools, list):
+                tools = []
+            scenario_input = str(scenario.get("input", "")).lower()
+            valid = [
+                tool
+                for tool in tools
+                if tool in allowed and str(tool).lower() in scenario_input
+            ]
+            removed.update(str(tool) for tool in tools if tool not in allowed)
+            non_explicit.update(
+                str(tool)
+                for tool in tools
+                if tool in allowed and str(tool).lower() not in scenario_input
+            )
+            scenario["expected_tools"] = valid
+
+        if removed:
+            logger.warning(
+                "ARCHITECT removed tools outside the trusted catalog: %s",
+                sorted(removed),
+            )
+        if non_explicit:
+            logger.info(
+                "ARCHITECT removed non-explicit mandatory tool expectations: %s",
+                sorted(non_explicit),
+            )
 
     @staticmethod
     def _parse_json(content: str) -> dict[str, Any]:

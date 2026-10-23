@@ -21,6 +21,9 @@ _PROVIDER_ALIASES = {
     "claude": "anthropic",
 }
 SUPPORTED_LLM_PROVIDERS = frozenset({"azure_openai", "anthropic"})
+SUPPORTED_LLM_AUTH_MODES = frozenset(
+    {"api_key", "default_credential", "managed_identity"}
+)
 
 
 def _normalize_provider(value: str) -> str:
@@ -39,6 +42,7 @@ class Settings:
     secret_key_configured: bool
     llm_provider: str
     llm_configured: bool
+    llm_auth_mode: str
     max_concurrent_builds: int
     max_queued_builds: int
 
@@ -54,9 +58,44 @@ class Settings:
             _split_csv(os.getenv("GENESIS_CORS_ORIGINS", "http://localhost:8000"))
         )
         generic_llm_key = os.getenv("GENESIS_LLM_API_KEY", "").strip()
+        azure_key = generic_llm_key or os.getenv("AZURE_OPENAI_API_KEY", "").strip()
+        requested_auth_mode = os.getenv(
+            "GENESIS_LLM_AUTH_MODE", "auto"
+        ).strip().lower()
+        auth_aliases = {
+            "entra": "default_credential",
+            "default": "default_credential",
+            "managed-identity": "managed_identity",
+            "key": "api_key",
+        }
+        requested_auth_mode = auth_aliases.get(
+            requested_auth_mode, requested_auth_mode
+        )
+        if requested_auth_mode == "auto":
+            if azure_key:
+                llm_auth_mode = "api_key"
+            elif environment in {"production", "prod"}:
+                llm_auth_mode = "managed_identity"
+            else:
+                llm_auth_mode = "default_credential"
+        else:
+            llm_auth_mode = requested_auth_mode
+        azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
         azure_configured = bool(
-            os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
-            and (generic_llm_key or os.getenv("AZURE_OPENAI_API_KEY", "").strip())
+            azure_endpoint
+            and (
+                (llm_auth_mode == "api_key" and azure_key)
+                or llm_auth_mode == "default_credential"
+                or (
+                    llm_auth_mode == "managed_identity"
+                    and (
+                        os.getenv("AZURE_CLIENT_ID", "").strip()
+                        or os.getenv(
+                            "GENESIS_MANAGED_IDENTITY_CLIENT_ID", ""
+                        ).strip()
+                    )
+                )
+            )
         )
         anthropic_configured = bool(
             generic_llm_key or os.getenv("ANTHROPIC_API_KEY", "").strip()
@@ -94,6 +133,7 @@ class Settings:
             secret_key_configured=bool(os.getenv("GENESIS_SECRET_KEY", "").strip()),
             llm_provider=llm_provider,
             llm_configured=llm_configured,
+            llm_auth_mode=llm_auth_mode,
             max_concurrent_builds=max_concurrent,
             max_queued_builds=max_queued,
         )
@@ -111,6 +151,11 @@ class Settings:
             errors.append(
                 "GENESIS_LLM_PROVIDER must be azure_openai, anthropic, or auto"
             )
+        if self.llm_auth_mode not in SUPPORTED_LLM_AUTH_MODES:
+            errors.append(
+                "GENESIS_LLM_AUTH_MODE must be api_key, default_credential, "
+                "managed_identity, or auto"
+            )
         if not self.production:
             if errors:
                 raise ConfigurationError("; ".join(errors))
@@ -125,7 +170,15 @@ class Settings:
         if not self.llm_configured:
             errors.append(
                 "A configured LLM provider is required in production. Set "
-                "GENESIS_LLM_PROVIDER and its endpoint/key variables."
+                "GENESIS_LLM_PROVIDER and its endpoint/authentication variables."
+            )
+        if (
+            self.llm_provider == "azure_openai"
+            and self.llm_auth_mode == "default_credential"
+        ):
+            errors.append(
+                "Production Azure OpenAI must use managed_identity or api_key, "
+                "not DefaultAzureCredential"
             )
         if not self.cors_origins or "*" in self.cors_origins:
             errors.append(

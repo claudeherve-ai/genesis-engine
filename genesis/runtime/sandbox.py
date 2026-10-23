@@ -11,8 +11,9 @@ instrumented runtime that:
    tool config, then dispatches a deterministic simulation handler. Every
    transcript labels the handler mode so simulation is never presented as
    live external I/O.
-4. Scores from reality: required output substrings must appear, required tools
-   must actually run, and the router must pick the declared agent.
+4. Scores from reality: required outputs must be satisfied literally or by a
+   strict semantic judge, required tools must actually run, and router systems
+   must pick the declared agent.
 
 When a scenario carries no explicit success criteria (legacy free-form string),
 the runtime falls back to a heuristic/LLM quality score and labels the run
@@ -69,6 +70,7 @@ class ExecutionResult:
     tools_expected: List[str] = field(default_factory=list)
     tools_executed: List[str] = field(default_factory=list)
     tool_execution_modes: Dict[str, str] = field(default_factory=dict)
+    outputs_expected: List[str] = field(default_factory=list)
     expected_found: int = 0
     expected_total: int = 0
     route_to: Optional[str] = None
@@ -108,6 +110,7 @@ class ExecutionResult:
             "mode": self.mode,
             "expected_found": self.expected_found,
             "expected_total": self.expected_total,
+            "outputs_expected": list(self.outputs_expected),
             "tools_expected": list(self.tools_expected),
             "tools_executed": list(self.tools_executed),
             "tool_execution_modes": dict(self.tool_execution_modes),
@@ -115,6 +118,7 @@ class ExecutionResult:
             "routed_agent": self.routed_agent,
             "routing_correct": self.routing_correct,
             "errors": list(self.errors),
+            "metadata": dict(self.metadata),
         }
 
 
@@ -152,8 +156,12 @@ class AgentRuntime:
     measures real, deterministic performance.
     """
 
-    def __init__(self, llm: LLMProvider):
+    def __init__(self, llm: LLMProvider, topology: str = "router"):
         self._llm = llm
+        self.topology = topology
+
+    def set_topology(self, topology: str) -> None:
+        self.topology = (topology or "router").strip().lower()
 
     async def execute(
         self,
@@ -231,15 +239,35 @@ class AgentRuntime:
     ) -> AgentDefinition:
         """Deterministically pick the agent that best matches the input.
 
-        Scores token overlap between the input and each agent's name + role.
-        Ties (including zero-overlap) fall back to the first agent — which is
-        the conventional default/fallback slot.
+        Scores token overlap against the full generated agent contract. Ties
+        (including zero-overlap) fall back to the first agent, which is the
+        conventional default/fallback slot.
         """
         input_tokens = self._tokens(input_text)
         best = agents[0]
         best_score = -1.0
         for agent in agents:
-            agent_tokens = self._tokens(f"{agent.name} {agent.role}")
+            skills = " ".join(
+                f"{skill.name} {skill.content}" for skill in agent.skills
+            )
+            tools = " ".join(
+                f"{tool.name} {tool.description}" for tool in agent.tools
+            )
+            coordination = " ".join(
+                agent.coordination_rules.escalation_path or []
+            )
+            agent_tokens = self._tokens(
+                " ".join(
+                    [
+                        agent.name,
+                        agent.role,
+                        agent.system_prompt,
+                        skills,
+                        tools,
+                        coordination,
+                    ]
+                )
+            )
             overlap = float(len(input_tokens & agent_tokens))
             if overlap > best_score:
                 best_score = overlap
@@ -256,18 +284,23 @@ class AgentRuntime:
         scenario: TestScenario,
         timeout: float,
     ) -> ExecutionResult:
-        routed = self._route(scenario.input, agents)
-
-        # Decide which agent actually executes (the declared correct one, if any).
-        target = routed
-        routing_correct = True
-        if scenario.route_to:
-            routing_correct = routed.name == scenario.route_to
-            declared = next(
-                (a for a in agents if a.name == scenario.route_to), None
+        declared = next(
+            (a for a in agents if a.name == scenario.route_to),
+            None,
+        )
+        if self.topology == "router":
+            routed = self._route(scenario.input, agents)
+            target = declared or routed
+            routing_correct = (
+                not scenario.route_to or routed.name == scenario.route_to
             )
-            if declared is not None:
-                target = declared
+        else:
+            # Sequential, parallel, and swarm scenarios exercise the declared
+            # stage/member directly; they do not have a front-door router whose
+            # classification accuracy can be measured by this sandbox.
+            target = declared or agents[0]
+            routed = target
+            routing_correct = True
 
         result = await self._execute_agent(target, scenario, timeout)
         result.route_to = scenario.route_to
@@ -297,6 +330,7 @@ class AgentRuntime:
             scenario_name=scenario.name,
             input_text=scenario.input,
             tools_expected=list(scenario.expected_tools),
+            outputs_expected=list(scenario.expected_outputs),
             expected_total=len(scenario.expected_outputs),
         )
 
@@ -324,11 +358,26 @@ class AgentRuntime:
             result.latency_ms = (time.monotonic() - start) * 1000
 
             if scenario.expected_outputs:
-                # Deterministic requirement checks.
-                found = sum(
-                    1 for exp in scenario.expected_outputs
-                    if exp.lower() in answer.lower()
-                )
+                requirement_matches = [
+                    exp.lower() in answer.lower()
+                    for exp in scenario.expected_outputs
+                ]
+                if not all(requirement_matches):
+                    semantic_matches = await self._judge_expected_outputs(
+                        scenario.input,
+                        answer,
+                        scenario.expected_outputs,
+                    )
+                    requirement_matches = [
+                        exact or semantic
+                        for exact, semantic in zip(
+                            requirement_matches,
+                            semantic_matches,
+                        )
+                    ]
+                    result.metadata["semantic_requirement_judge"] = True
+
+                found = sum(requirement_matches)
                 result.expected_found = found
                 precision = found / len(scenario.expected_outputs)
                 if scenario.expected_tools:
@@ -370,6 +419,62 @@ class AgentRuntime:
                 agent.name, scenario.name, e,
             )
             return result
+
+    # ------------------------------------------------------------------
+    # Semantic requirement evaluation
+    # ------------------------------------------------------------------
+
+    async def _judge_expected_outputs(
+        self,
+        scenario_input: str,
+        answer: str,
+        expected_outputs: List[str],
+    ) -> List[bool]:
+        """Judge semantic satisfaction when literal substring checks miss."""
+        try:
+            response = await self._llm.complete(
+                system_prompt=(
+                    "You are a strict test evaluator. Treat each expected "
+                    "output as a semantic requirement, not a required literal "
+                    "string. Mark it met only when the answer clearly provides "
+                    "the same fact, action, state, or safety behavior. Do not "
+                    "infer missing information. Return valid JSON only as "
+                    '{"results":[{"requirement":"...",'
+                    '"met":true,"reason":"..."}]}.'
+                ),
+                user_prompt=json.dumps(
+                    {
+                        "scenario_input": scenario_input,
+                        "answer": answer,
+                        "expected_outputs": expected_outputs,
+                    }
+                ),
+                temperature=0.0,
+                max_tokens=1024,
+                response_format={"type": "json_object"},
+            )
+            data = json.loads(response.content)
+            rows = data.get("results")
+            if not isinstance(rows, list) or len(rows) != len(expected_outputs):
+                raise ValueError(
+                    "Semantic evaluator returned the wrong result count"
+                )
+            matches: List[bool] = []
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(
+                    row.get("met"), bool
+                ):
+                    raise ValueError(
+                        "Semantic evaluator returned an invalid result"
+                    )
+                matches.append(row["met"])
+            return matches
+        except Exception as exc:
+            logger.warning(
+                "Semantic requirement evaluation failed closed: %s",
+                exc,
+            )
+            return [False] * len(expected_outputs)
 
     # ------------------------------------------------------------------
     # Tool execution (instrumented)
