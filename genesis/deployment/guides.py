@@ -105,7 +105,12 @@ class DeploymentGuideGenerator:
 
     def _docker_deployment(self, agents: List[AgentDefinition], name: str) -> DeploymentOption:
         agent_names = [a.name for a in agents]
-        service_list = "\n".join(f"  - {n}" for n in agent_names)
+        agent_services = "\n".join(
+            f"  {agent_name}:\n"
+            f"    build: ./agents/{agent_name}\n"
+            "    depends_on: [router]"
+            for agent_name in agent_names
+        )
 
         dockerfile = f"""FROM python:3.11-slim
 WORKDIR /app
@@ -128,7 +133,7 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
-{chr(10).join(f'  {n}:\n    build: ./agents/{n}\n    depends_on: [router]' for n in agent_names)}
+{agent_services}
 """
 
         return DeploymentOption(
