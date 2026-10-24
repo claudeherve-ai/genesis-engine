@@ -3,7 +3,7 @@
 > **Status:** Deployed
 
 Generated: 2026-07-15
-Current migration update: 2026-10-23
+Current migration update: 2026-10-24
 
 ---
 
@@ -452,14 +452,31 @@ revision remain unchanged during preparation.
 
 ### Terra deployment proof
 
-- **Serving revision:** `genesis-engine--terrafix13` at 100% traffic.
-- **Image:** `acragentsystemow0scq.azurecr.io/genesis-engine/api-genesis-engine-v8k2:terra-mi-1792776279-fix13`.
-- **Image digest:** `sha256:3e9cd4e51177350745d05ace021df05828bc1a254ef37b18197794d2240475b5`.
-- **Representative build:** `70d463d0-eaae-4293-8993-c71bb8b89cdd`.
-- **Quality gates:** TEST score `1.00`, verification score `0.84`, both passed.
+- **Serving revision:** `genesis-engine--terrafix22` at 100% traffic.
+- **Image:** `acragentsystemow0scq.azurecr.io/genesis-engine/api-genesis-engine-v8k2:terra-mi-1792820282-fix22`.
+- **Image digest:** `sha256:1175307e463321a92b69f4b974c69b20e14101fca182bae0e335b4a778bd7d25`.
+- **Representative build:** `477d5826-13ac-4f7f-b1c5-1e67ec776fe1`.
+- **Quality gates:** TEST score `0.963` with 9/9 scenarios passed;
+  independent verification score `0.84`, passed with no blocking issues.
 - **Progressive delivery:** 10%, 50%, and 100% stages each passed repeated
   liveness, readiness, and authenticated-session checks with no Application
   Insights exceptions or high-severity traces.
+- **Polling correction:** build API responses now serialize terminal, paused,
+  and running lifecycle flags. The UI independently derives terminal state,
+  logs a terminal error once, and stops polling.
+- **Generated-system hardening:** trusted catalog schemas replace model-authored
+  tool metadata; routing hops are monotonic; immutable approvals bind approval,
+  artifact, version, and content hash; external ingress is normalized and
+  prompt-injection clauses are rejected without dropping the benign request.
+- **Executable quality testing:** mandatory tool calls receive authoritative
+  schemas and trusted fixtures, deterministic tool results are returned through
+  a bounded second turn, missing calls and incomplete responses receive one
+  bounded corrective retry, and explicit component targets are not failed by
+  an unrelated keyword-routing proxy.
+- **Runtime compatibility:** the container build now compiles all application
+  modules under its Python 3.11 runtime before producing an image.
+- **Regression suite:** `py -3.12 -m pytest -q` completed with 445 passed and
+  the seven existing collection warnings.
 - **Identity:** exactly one `AcrPull`, one `Key Vault Secrets User`, and one
   `Cognitive Services OpenAI User` assignment remain at their least-privilege
   scopes.
@@ -470,6 +487,10 @@ revision remain unchanged during preparation.
 - **Infrastructure reconciliation:** final `azd provision --no-prompt`
   succeeded with `GENESIS_PRESERVE_LEGACY_LLM_SECRET=false`; post-provision
   checks confirmed one healthy active revision at 100% traffic.
+- **AZD state:** `AZURE_EXISTING_CONTAINER_IMAGE`,
+  `SERVICE_API_IMAGE_NAME`, and `AZURE_PRODUCTION_REVISION_NAME` identify the
+  fix22 image and serving revision. Reconciliation-only and superseded
+  revisions were explicitly deactivated.
 - **Credential rotation:** after explicit approval, both Foundry account keys
   were regenerated without displaying their replacement values. A model-access
   health check executed inside the production revision returned `True` through
@@ -498,7 +519,7 @@ revision remain unchanged during preparation.
 
 The release is complete. During normal operations:
 
-1. Treat `genesis-engine--terrafix13` as the production baseline and create a
+1. Treat `genesis-engine--terrafix22` as the production baseline and create a
    new inactive revision for every future release.
 2. Request an East US 2 PostgreSQL offer exception and plan VNet integration plus private
    database connectivity before regional consolidation.
