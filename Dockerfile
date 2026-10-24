@@ -18,6 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application
 COPY genesis/ genesis/
 COPY pyproject.toml .
+RUN python -m compileall -q genesis
 RUN pip install -e . --no-deps
 
 RUN chown -R genesis:genesis /app
