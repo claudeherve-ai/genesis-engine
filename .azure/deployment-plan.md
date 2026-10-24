@@ -470,9 +470,10 @@ revision remain unchanged during preparation.
 - **Infrastructure reconciliation:** final `azd provision --no-prompt`
   succeeded with `GENESIS_PRESERVE_LEGACY_LLM_SECRET=false`; post-provision
   checks confirmed one healthy active revision at 100% traffic.
-- **Remaining security action:** revoke the user-exposed Foundry account key
-  through an explicitly approved credential rotation. Production does not use
-  or require that key.
+- **Credential rotation:** after explicit approval, both Foundry account keys
+  were regenerated without displaying their replacement values. A model-access
+  health check executed inside the production revision returned `True` through
+  managed identity after the rotation.
 
 ---
 
