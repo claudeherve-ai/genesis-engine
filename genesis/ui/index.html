@@ -785,13 +785,14 @@
 
   function setBuild(build){
     stopPolling();
-    state.prevSnapshot = null;
+    state.prevSnapshot = build;
     state.currentBuild = build;
     state.currentProjectId = build.project_id;
     clearLogTicker();
+    diffAndLog(null, build);
     renderBuild();
     syncUrl();
-    if (!build.is_terminal){
+    if (!isTerminalBuild(build)){
       startPolling(build.id);
     } else {
       loadResults(build);
@@ -829,12 +830,16 @@
       document.getElementById("approvalPlate").hidden = true;
     }
 
-    if (b.error){
-      appendLog("Error: " + b.error, true);
-    }
+    if (isTerminalBuild(b)) loadResults(b);
+    document.getElementById("releasePlate").hidden = !isTerminalBuild(b);
+  }
 
-    if (b.is_terminal) loadResults(b);
-    document.getElementById("releasePlate").hidden = !b.is_terminal;
+  function isTerminalBuild(build){
+    return !!build && (
+      build.is_terminal === true ||
+      build.status === "completed" ||
+      build.status === "failed"
+    );
   }
 
   function clearLogTicker(){ clear(document.getElementById("logTicker")); }
@@ -846,7 +851,10 @@
   }
 
   function diffAndLog(prev, next){
-    if (!prev){ appendLog("Tracking build " + next.id); }
+    if (!prev){
+      appendLog("Tracking build " + next.id);
+      if (next.error) appendLog("Error: " + next.error, true);
+    }
     else {
       if (prev.status !== next.status) appendLog("Status → " + next.status);
       if (prev.stage !== next.stage && next.stage) appendLog("Stage → " + next.stage);
@@ -874,7 +882,7 @@
       state.pollAttempt = 0;
       renderBuild();
       document.getElementById("pollStatus").textContent = "Live — polling every " + Math.round(POLL_BASE/1000) + "s";
-      if (build.is_terminal){
+      if (isTerminalBuild(build)){
         stopPolling();
         return;
       }

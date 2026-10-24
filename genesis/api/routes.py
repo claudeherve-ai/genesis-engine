@@ -65,6 +65,17 @@ async def _record_capacity_rejection(
         await project_repo.update(project)
 
 
+def _serialize_build(build: Build) -> dict:
+    """Return the persisted build plus client-facing lifecycle flags."""
+    payload = build.model_dump()
+    payload.update(
+        is_terminal=build.is_terminal,
+        is_paused=build.is_paused,
+        is_running=build.is_running,
+    )
+    return payload
+
+
 @router.get("/session")
 async def get_session_info(principal: Principal = Depends(get_principal)):
     """Return browser-safe authentication state for the control-room UI."""
@@ -188,7 +199,7 @@ async def trigger_build(
         )
         raise HTTPException(status_code=429, detail=str(exc)) from exc
 
-    return build.model_dump()
+    return _serialize_build(build)
 
 
 @router.get("/projects/{project_id}/builds")
@@ -198,7 +209,7 @@ async def list_builds(
 ):
     """List builds for a project."""
     builds = await build_repo.list_by_project(project_id)
-    return {"items": [b.model_dump() for b in builds], "total": len(builds)}
+    return {"items": [_serialize_build(b) for b in builds], "total": len(builds)}
 
 
 @router.get("/builds/{build_id}")
@@ -210,7 +221,7 @@ async def get_build(
     build = await build_repo.get(build_id)
     if not build:
         raise HTTPException(status_code=404, detail="Build not found")
-    return build.model_dump()
+    return _serialize_build(build)
 
 
 @router.get("/builds/{build_id}/logs")

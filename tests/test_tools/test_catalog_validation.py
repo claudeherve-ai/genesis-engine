@@ -9,6 +9,7 @@ from __future__ import annotations
 from genesis.models.agent import AgentDefinition, ToolConfig
 from genesis.tools.catalog import (
     ToolValidationReport,
+    get_tool,
     suggest_tools,
     validate_agent_tools,
 )
@@ -20,6 +21,23 @@ def make_agent(name: str, tools):
         role=f"{name} role",
         system_prompt=f"You are {name}.",
         tools=[ToolConfig(name=t, description=f"{t} tool") for t in tools],
+    )
+
+
+def test_high_risk_tools_use_allowlisted_non_mutating_contracts():
+    api_client = get_tool("api_client")
+    assert api_client.json_schema["properties"]["method"]["enum"] == ["GET", "HEAD"]
+    assert "url" not in api_client.json_schema["properties"]
+    assert "connection_id" in api_client.json_schema["required"]
+
+    notification = get_tool("notification_send")
+    assert "destination_id" in notification.json_schema["required"]
+    assert "policy_id" in notification.json_schema["required"]
+    assert "channel" not in notification.json_schema["properties"]
+
+    email = get_tool("email_send")
+    assert {"approval_id", "artifact_id", "version_id", "content_hash"} <= set(
+        email.json_schema["required"]
     )
 
 

@@ -20,6 +20,7 @@ import pytest
 from genesis.llm.provider import LLMResponse
 from genesis.models.agent import AgentArchitecture
 from genesis.pipeline.build import BuildStage
+from genesis.tools.catalog import get_tool
 
 
 class FakeLLM:
@@ -110,6 +111,8 @@ async def test_gate_passes_real_tool_first_try():
 
     assert len(llm.calls) == 1  # no retry needed
     assert [t.name for t in agents[0].tools] == ["web_search"]
+    assert agents[0].tools[0].tool_schema == get_tool("web_search").json_schema
+    assert "MANDATORY COORDINATION INVARIANTS" in agents[0].system_prompt
 
 
 @pytest.mark.asyncio

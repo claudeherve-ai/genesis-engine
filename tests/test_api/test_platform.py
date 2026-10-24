@@ -91,4 +91,6 @@ def test_capacity_rejection_marks_build_and_project_failed(monkeypatch):
     assert response.status_code == 429
     assert project["status"] == "failed"
     assert builds[0]["status"] == "failed"
+    assert builds[0]["is_terminal"] is True
+    assert builds[0]["is_running"] is False
     assert builds[0]["completed_at"] is not None
