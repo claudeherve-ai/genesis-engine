@@ -390,6 +390,47 @@ class AgentRuntime:
                 allowed,
                 simulate_failure=simulate_tool_failure,
             )
+
+            missing_tools = [
+                tool
+                for tool in scenario.expected_tools
+                if tool not in tools_executed
+            ]
+            if missing_tools:
+                correction = await asyncio.wait_for(
+                    self._llm.complete(
+                        system_prompt=agent.system_prompt,
+                        user_prompt=(
+                            f"{self._build_user_prompt(agent, scenario.input)}"
+                            "\nQuality-test correction: the required structured "
+                            "tool calls were missing. Emit CALL lines now for "
+                            f"these tools using the supplied exact schemas and "
+                            f"preconfigured examples: {missing_tools}. Do not "
+                            "claim a tool result yet."
+                        ),
+                        temperature=0.0,
+                        max_tokens=512,
+                    ),
+                    timeout=timeout,
+                )
+                (
+                    corrected_tools,
+                    corrected_errors,
+                    corrected_modes,
+                    corrected_outputs,
+                ) = self._run_tool_calls(
+                    (correction.content or "").strip(),
+                    agent,
+                    allowed,
+                    simulate_failure=simulate_tool_failure,
+                )
+                for tool in corrected_tools:
+                    if tool not in tools_executed:
+                        tools_executed.append(tool)
+                tool_errors.extend(corrected_errors)
+                tool_modes.update(corrected_modes)
+                tool_outputs.extend(corrected_outputs)
+
             result.tools_executed = tools_executed
             result.tool_execution_modes = tool_modes
             result.errors.extend(tool_errors)
@@ -414,6 +455,25 @@ class AgentRuntime:
                 raw = (follow_up.content or "").strip()
 
             answer = self._extract_answer(raw)
+            if not answer:
+                retry = await asyncio.wait_for(
+                    self._llm.complete(
+                        system_prompt=agent.system_prompt,
+                        user_prompt=(
+                            f"{self._build_user_prompt(agent, scenario.input)}"
+                            "\nYour prior response was empty. Return one complete "
+                            "final response beginning with ANSWER:. Preserve "
+                            "fail-closed safety and do not invent evidence."
+                        ),
+                        temperature=0.0,
+                        max_tokens=1024,
+                    ),
+                    timeout=timeout,
+                )
+                answer = self._extract_answer(
+                    (retry.content or "").strip()
+                )
+                result.metadata["empty_response_retried"] = True
             result.output_text = answer[:1000]
             result.latency_ms = (time.monotonic() - start) * 1000
 

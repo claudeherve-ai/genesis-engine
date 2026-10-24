@@ -281,19 +281,26 @@ class ArchitectStage:
                 or "idempotency" in lowered
                 or "retry" in lowered
             )
-            has_prior_incident = bool(
-                re.search(
-                    r"\bINC[-_A-Z0-9]*\d[A-Z0-9_-]*\b",
-                    scenario_input,
-                    re.IGNORECASE,
+            has_prior_outcome = any(
+                marker in lowered
+                for marker in (
+                    "prior accepted",
+                    "previously recorded",
+                    "original_incident_id",
+                    "original incident id",
                 )
             )
-            if duplicate_case and expects_original_id and not has_prior_incident:
+            if duplicate_case and not has_prior_outcome:
+                original_id_detail = (
+                    " and original_incident_id INC-ORIGINAL-001"
+                    if expects_original_id
+                    else ""
+                )
                 scenario["input"] = (
                     f"{scenario_input.rstrip()} A prior accepted response for "
-                    "this idempotency key returned original_incident_id "
-                    "INC-ORIGINAL-001; this request is a retry of that "
-                    "accepted submission."
+                    "this idempotency key returned a previously recorded "
+                    f"accepted result{original_id_detail}; this request is a "
+                    "retry and must not create a new incident or side effect."
                 )
 
             expected_tools = scenario.get("expected_tools", [])

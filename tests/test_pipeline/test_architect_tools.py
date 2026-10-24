@@ -92,6 +92,39 @@ def test_architect_grounds_duplicate_scenario_original_incident():
 
     scenario_input = architecture.test_scenarios[0]["input"]
     assert "original_incident_id INC-ORIGINAL-001" in scenario_input
+    assert "must not create a new incident or side effect" in scenario_input
+
+
+def test_architect_grounds_duplicate_scenario_without_original_id_expectation():
+    architecture = AgentArchitecture(
+        topology="router",
+        agents=[
+            {
+                "name": "intake",
+                "role": "Deduplicate reports",
+                "tools": [],
+            }
+        ],
+        test_scenarios=[
+            {
+                "name": "duplicate",
+                "input": "Retry with idempotency key idem-456.",
+                "expected_outputs": [
+                    "duplicate",
+                    "previously recorded result",
+                    "no new incident",
+                ],
+                "expected_tools": [],
+                "route_to": "intake",
+            }
+        ],
+    )
+
+    ArchitectStage._make_scenarios_self_contained(architecture)
+
+    scenario_input = architecture.test_scenarios[0]["input"]
+    assert "previously recorded accepted result" in scenario_input
+    assert "must not create a new incident or side effect" in scenario_input
 
 
 def test_architect_adds_catalog_example_to_mandatory_tool_scenario():

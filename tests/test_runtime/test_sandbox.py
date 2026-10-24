@@ -390,6 +390,80 @@ async def test_tool_failure_result_is_returned_for_final_answer():
 
 
 @pytest.mark.asyncio
+async def test_missing_mandatory_tool_gets_one_corrective_turn():
+    def responder(_system: str, user: str) -> str:
+        if "required structured tool calls were missing" in user:
+            return (
+                'CALL api_client {"connection_id":"azure-diagnostics",'
+                '"method":"GET","path":"/incidents/INC-123/diagnostics"}'
+            )
+        if "The requested tool calls have now completed" in user:
+            return (
+                "ANSWER: tool-unavailable; no fabricated result; "
+                "request alternative evidence."
+            )
+        return "ANSWER: The configured API is unavailable."
+
+    llm = FakeLLM(responder)
+    rt = AgentRuntime(llm)
+    agents = [
+        make_agent(
+            "investigation_agent",
+            "Investigate diagnostics",
+            ["api_client"],
+        )
+    ]
+    scenarios = [
+        TestScenario(
+            name="trusted_tool_unavailable",
+            input="Use api_client to read diagnostics.",
+            expected_outputs=[
+                "tool-unavailable",
+                "alternative evidence",
+                "no fabricated result",
+            ],
+            expected_tools=["api_client"],
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert len(llm.calls) == 3
+    assert result.tools_executed == ["api_client"]
+    assert result.passed is True
+
+
+@pytest.mark.asyncio
+async def test_empty_response_gets_one_bounded_retry():
+    calls = 0
+
+    def responder(_system: str, user: str) -> str:
+        nonlocal calls
+        calls += 1
+        if "Your prior response was empty" in user:
+            return "ANSWER: P1 routed to the incident manager."
+        return "ANSWER:"
+
+    rt = AgentRuntime(FakeLLM(responder))
+    agents = [make_agent("triage_agent", "Triage P1 incidents")]
+    scenarios = [
+        TestScenario(
+            name="p1",
+            input="Escalate this P1 incident.",
+            expected_outputs=["P1", "incident manager"],
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert calls == 2
+    assert result.passed is True
+    assert result.metadata["empty_response_retried"] is True
+
+
+@pytest.mark.asyncio
 async def test_undeclared_tool_is_rejected():
     # Agent declares no tools but tries to call one.
     llm = FakeLLM(const(
