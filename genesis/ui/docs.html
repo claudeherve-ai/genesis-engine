@@ -340,7 +340,7 @@ curl http://localhost:8000/v1/tools</button></div>
         <tr><td><code>AZURE_OPENAI_ENDPOINT</code></td><td>Foundry endpoint ending in <code>/openai/v1/</code></td><td><i>unset</i></td></tr>
         <tr><td><code>AZURE_OPENAI_TOKEN_SCOPE</code></td><td>Microsoft Entra token audience</td><td><code>https://ai.azure.com/.default</code></td></tr>
         <tr><td><code>AZURE_CLIENT_ID</code></td><td>User-assigned managed identity client ID</td><td><i>unset</i></td></tr>
-        <tr><td><code>GENESIS_API_KEYS</code></td><td>Enable auth: <code>admin:KEY,user:KEY</code></td><td><i>unset → open</i></td></tr>
+        <tr><td><code>GENESIS_API_KEYS</code></td><td>Enable auth: <code>KEY:admin,KEY:user</code></td><td><i>unset → open</i></td></tr>
         <tr><td><code>GENESIS_SECRET_KEY</code></td><td>Fernet key to encrypt deploy secrets at rest</td><td><i>unset → no-op</i></td></tr>
         <tr><td><code>GENESIS_RATE_LIMIT</code></td><td>Requests/min per key/IP (<code>0</code> disables)</td><td>lenient</td></tr>
         <tr><td><code>TAVILY_API_KEY</code></td><td>Real web search (falls back to DuckDuckGo)</td><td><i>unset → DDG</i></td></tr>
@@ -354,7 +354,7 @@ curl http://localhost:8000/v1/tools</button></div>
       <h3>Lock down the endpoint</h3>
       <p>Set <code>GENESIS_API_KEYS</code> to require an <code>X-API-Key</code> header. Roles are <code>admin</code> (full access incl. approve/rollback) and <code>user</code> (build/read).</p>
       <div class="code"><button class="copy" onclick="cp(this)"><span class="cm"># enable auth with two keys</span>
-export GENESIS_API_KEYS=<span class="s">"admin:s3cr3t-admin,user:dev-key"</span>
+export GENESIS_API_KEYS=<span class="s">"s3cr3t-admin:admin,dev-key:user"</span>
 
 <span class="cm"># call with a key</span>
 curl -H <span class="s">"X-API-Key: dev-key"</span> -X POST http://localhost:8000/v1/generate \

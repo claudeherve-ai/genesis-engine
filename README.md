@@ -220,7 +220,7 @@ All configuration is via environment variables. Development remains zero-config.
 | `TAVILY_API_KEY` | — | Real web search (DuckDuckGo fallback when unset) |
 | `AGENTSYSTEM_ENDPOINT` | `http://localhost:8000` | Deploy target endpoint |
 | `AGENTSYSTEM_API_KEY` | — | Deploy target auth |
-| `GENESIS_API_KEYS` | — | `admin:KEY,user:KEY` — enables auth + RBAC (open when unset) |
+| `GENESIS_API_KEYS` | — | `KEY:admin,KEY:user` — enables auth + RBAC (open when unset) |
 | `GENESIS_SECRET_KEY` | — | Fernet key for secret encryption in deploy configs |
 | `AZURE_KEY_VAULT_URL` | — | Optional Key Vault for secret resolution |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | — | Enables Azure Monitor OpenTelemetry |
@@ -230,7 +230,7 @@ All configuration is via environment variables. Development remains zero-config.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | OTLP traces export endpoint |
 
 ### Auth & RBAC
-Set `GENESIS_API_KEYS="admin:<adminkey>,user:<userkey>"` to require an `X-API-Key` header.
+Set `GENESIS_API_KEYS="<adminkey>:admin,<userkey>:user"` to require an `X-API-Key` header.
 `admin` keys can approve/reject builds and roll back projects; `user` keys can build and read.
 When `GENESIS_API_KEYS` is unset, the API is **open** (anonymous admin) for local dev and tests.
 
