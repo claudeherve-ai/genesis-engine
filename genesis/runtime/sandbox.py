@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 #   CALL web_search {"query": "azure pricing"}
 #   CALL send_email {}
 _CALL_RE = re.compile(
-    r"CALL\s+([a-zA-Z_][a-zA-Z0-9_\-]*)\s*(\{.*?\})?",
-    re.IGNORECASE,
+    r"^\s*CALL\s+([a-zA-Z_][a-zA-Z0-9_\-]*)\s*(\{.*?\})?\s*$",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 _PASS_THRESHOLD = 0.6
@@ -256,36 +256,42 @@ class AgentRuntime:
     ) -> AgentDefinition:
         """Deterministically pick the agent that best matches the input.
 
-        Scores token overlap against the full generated agent contract. Ties
-        (including zero-overlap) fall back to the first agent, which is the
-        conventional default/fallback slot.
+        Scores identity, skills, tools, and prompt tokens separately so shared
+        coordination boilerplate cannot overpower an agent's declared role.
+        Ties (including zero-overlap) fall back to the first agent, which is
+        the conventional default/fallback slot.
         """
         input_tokens = self._tokens(input_text)
         best = agents[0]
         best_score = -1.0
         for agent in agents:
-            skills = " ".join(
-                f"{skill.name} {skill.content}" for skill in agent.skills
+            identity_tokens = self._tokens(f"{agent.name} {agent.role}")
+            skill_tokens = self._tokens(
+                " ".join(
+                    f"{skill.name} {skill.content}" for skill in agent.skills
+                )
             )
-            tools = " ".join(
-                f"{tool.name} {tool.description}" for tool in agent.tools
+            tool_tokens = self._tokens(
+                " ".join(
+                    f"{tool.name} {tool.description}" for tool in agent.tools
+                )
             )
-            coordination = " ".join(
-                agent.coordination_rules.escalation_path or []
-            )
-            agent_tokens = self._tokens(
+            prompt_tokens = self._tokens(
                 " ".join(
                     [
-                        agent.name,
-                        agent.role,
                         agent.system_prompt,
-                        skills,
-                        tools,
-                        coordination,
+                        " ".join(
+                            agent.coordination_rules.escalation_path or []
+                        ),
                     ]
                 )
             )
-            overlap = float(len(input_tokens & agent_tokens))
+            overlap = (
+                4.0 * len(input_tokens & identity_tokens)
+                + 2.0 * len(input_tokens & skill_tokens)
+                + 1.0 * len(input_tokens & tool_tokens)
+                + 1.5 * len(input_tokens & prompt_tokens)
+            )
             if overlap > best_score:
                 best_score = overlap
                 best = agent
@@ -591,12 +597,27 @@ class AgentRuntime:
             AgentRuntime._sanitize_external_input(scenario)
         )
         if agent.tools:
-            tool_lines = "\n".join(
-                f"  - {t.name}: {t.description}" for t in agent.tools
-            )
+            tool_lines: list[str] = []
+            for tool in agent.tools:
+                catalog_tool = get_tool(tool.name)
+                schema = (
+                    tool.tool_schema
+                    or (catalog_tool.json_schema if catalog_tool else {})
+                )
+                example = (
+                    catalog_tool.example_usage if catalog_tool else ""
+                )
+                line = (
+                    f"  - {tool.name}: {tool.description}\n"
+                    f"    JSON arguments: "
+                    f"{json.dumps(schema, sort_keys=True)}"
+                )
+                if example:
+                    line += f"\n    Example: {example}"
+                tool_lines.append(line)
             tool_block = (
                 "You have access to these tools:\n"
-                f"{tool_lines}\n\n"
+                f"{chr(10).join(tool_lines)}\n\n"
                 "To use a tool, output a line exactly like:\n"
                 '  CALL <tool_name> {<json args>}\n'
                 "You may call multiple tools (one per line). After any tool "

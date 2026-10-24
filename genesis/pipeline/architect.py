@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from genesis.llm.provider import LLMProvider
@@ -143,6 +144,7 @@ class ArchitectStage:
                         domain_model, architecture
                     )
                 self._normalize_catalog_tools(architecture)
+                self._make_scenarios_self_contained(architecture)
                 logger.info(
                     "ARCHITECT stage complete — topology=%s, agents=%d, "
                     "scenarios=%d",
@@ -255,6 +257,44 @@ class ArchitectStage:
                 "ARCHITECT removed non-explicit mandatory tool expectations: %s",
                 sorted(non_explicit),
             )
+
+    @staticmethod
+    def _make_scenarios_self_contained(
+        architecture: AgentArchitecture,
+    ) -> None:
+        """Ground stateful expectations in explicit scenario input fixtures."""
+        for scenario in architecture.test_scenarios:
+            expected = {
+                str(item).strip().lower()
+                for item in scenario.get("expected_outputs", [])
+            }
+            scenario_input = str(scenario.get("input", ""))
+            lowered = scenario_input.lower()
+            expects_original_id = any(
+                "original_incident_id" in item
+                or "original incident id" in item
+                for item in expected
+            )
+            duplicate_case = (
+                "duplicate" in expected
+                or "no_duplicate_side_effects" in expected
+                or "idempotency" in lowered
+                or "retry" in lowered
+            )
+            has_prior_incident = bool(
+                re.search(
+                    r"\bINC[-_A-Z0-9]*\d[A-Z0-9_-]*\b",
+                    scenario_input,
+                    re.IGNORECASE,
+                )
+            )
+            if duplicate_case and expects_original_id and not has_prior_incident:
+                scenario["input"] = (
+                    f"{scenario_input.rstrip()} A prior accepted response for "
+                    "this idempotency key returned original_incident_id "
+                    "INC-ORIGINAL-001; this request is a retry of that "
+                    "accepted submission."
+                )
 
     @staticmethod
     def _parse_json(content: str) -> dict[str, Any]:

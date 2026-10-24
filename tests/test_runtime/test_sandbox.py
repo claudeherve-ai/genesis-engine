@@ -188,6 +188,32 @@ def test_route_uses_full_agent_contract():
     assert routed.name == "review_agent"
 
 
+def test_route_weights_declared_role_over_shared_prompt_boilerplate():
+    shared = (
+        "Preserve routing_hops and require evidence before terminal outcomes."
+    )
+    agents = [
+        AgentDefinition(
+            name="intake_agent",
+            role="External customer report intake and normalization",
+            system_prompt=shared,
+        ),
+        AgentDefinition(
+            name="investigation_agent",
+            role="Technical diagnostic evidence and log investigation",
+            system_prompt=shared,
+        ),
+    ]
+    rt = AgentRuntime(FakeLLM(const("ANSWER: ok")))
+
+    routed = rt._route(
+        "Investigate the diagnostic logs and technical evidence.",
+        agents,
+    )
+
+    assert routed.name == "investigation_agent"
+
+
 @pytest.mark.asyncio
 async def test_sequential_topology_does_not_apply_router_penalty():
     llm = FakeLLM(const("ANSWER: approve grounded draft"))
@@ -329,6 +355,40 @@ async def test_undeclared_tool_is_rejected():
     r = report.results[0]
     assert r.tools_executed == []
     assert any("undeclared tool" in e for e in r.errors)
+
+
+@pytest.mark.asyncio
+async def test_natural_language_call_word_is_not_parsed_as_tool_call():
+    llm = FakeLLM(const(
+        "ANSWER: The api_client call cannot run without an approved connection."
+    ))
+    rt = AgentRuntime(llm)
+    agents = [make_agent("agent", "Answer", ["api_client"])]
+    scenarios = [
+        TestScenario(
+            name="s",
+            input="Explain why the call cannot run.",
+            expected_outputs=["approved connection"],
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+
+    assert report.results[0].tools_executed == []
+    assert report.results[0].errors == []
+
+
+def test_user_prompt_includes_authoritative_tool_schema_and_example():
+    agent = make_agent("api_agent", "Read configured APIs", ["api_client"])
+
+    prompt = AgentRuntime._build_user_prompt(
+        agent,
+        "Use api_client to read diagnostics.",
+    )
+
+    assert '"connection_id"' in prompt
+    assert '"method"' in prompt
+    assert "api_client(connection_id=" in prompt
 
 
 @pytest.mark.asyncio

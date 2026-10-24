@@ -61,3 +61,34 @@ def test_architect_keeps_only_explicit_mandatory_tool_expectations():
     ArchitectStage._normalize_catalog_tools(architecture)
 
     assert architecture.test_scenarios[0]["expected_tools"] == ["web_search"]
+
+
+def test_architect_grounds_duplicate_scenario_original_incident():
+    architecture = AgentArchitecture(
+        topology="router",
+        agents=[
+            {
+                "name": "intake",
+                "role": "Deduplicate reports",
+                "tools": ["database_query"],
+            }
+        ],
+        test_scenarios=[
+            {
+                "name": "duplicate",
+                "input": "Retry with idempotency key idem-123.",
+                "expected_outputs": [
+                    "duplicate",
+                    "original_incident_id",
+                    "no_duplicate_side_effects",
+                ],
+                "expected_tools": [],
+                "route_to": "intake",
+            }
+        ],
+    )
+
+    ArchitectStage._make_scenarios_self_contained(architecture)
+
+    scenario_input = architecture.test_scenarios[0]["input"]
+    assert "original_incident_id INC-ORIGINAL-001" in scenario_input

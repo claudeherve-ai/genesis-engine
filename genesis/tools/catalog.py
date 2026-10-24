@@ -320,7 +320,10 @@ _register(CatalogTool(
     },
     rate_limit="1000/hour",
     requires_configuration=True,
-    example_usage='api_client(method="GET", url="https://api.example.com/data", headers={"Authorization": "Bearer TOKEN"})',
+    example_usage=(
+        'api_client(connection_id="azure-diagnostics", method="GET", '
+        'path="/incidents/INC-123/diagnostics")'
+    ),
 ))
 
 _register(CatalogTool(
