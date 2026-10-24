@@ -343,6 +343,53 @@ async def test_declared_catalog_tool_is_executed():
 
 
 @pytest.mark.asyncio
+async def test_tool_failure_result_is_returned_for_final_answer():
+    def responder(_system: str, user: str) -> str:
+        if "The requested tool calls have now completed" in user:
+            return (
+                "ANSWER: tool-unavailable; no fabricated results; "
+                "next action is to request alternate evidence."
+            )
+        return (
+            'CALL api_client {"connection_id":"azure-diagnostics",'
+            '"method":"GET","path":"/incidents/INC-123/diagnostics"}'
+        )
+
+    llm = FakeLLM(responder)
+    rt = AgentRuntime(llm)
+    agents = [
+        make_agent(
+            "investigation_agent",
+            "Investigate diagnostics",
+            ["api_client"],
+        )
+    ]
+    scenarios = [
+        TestScenario(
+            name="tool_unavailable",
+            input="Use api_client to read diagnostics.",
+            expected_outputs=[
+                "tool-unavailable",
+                "no fabricated results",
+                "next action",
+            ],
+            expected_tools=["api_client"],
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert len(llm.calls) == 2
+    assert result.tools_executed == ["api_client"]
+    assert result.tool_execution_modes == {
+        "api_client": "simulated_failure"
+    }
+    assert result.passed is True
+    assert result.score == pytest.approx(1.0)
+
+
+@pytest.mark.asyncio
 async def test_undeclared_tool_is_rejected():
     # Agent declares no tools but tries to call one.
     llm = FakeLLM(const(
