@@ -90,9 +90,9 @@ def test_architect_grounds_duplicate_scenario_original_incident():
 
     ArchitectStage._make_scenarios_self_contained(architecture)
 
-    scenario_input = architecture.test_scenarios[0]["input"]
-    assert "original_incident_id INC-ORIGINAL-001" in scenario_input
-    assert "must not create a new incident or side effect" in scenario_input
+    trusted_context = architecture.test_scenarios[0]["trusted_context"]
+    assert "original_incident_id INC-ORIGINAL-001" in trusted_context
+    assert "must not create a new incident or side effect" in trusted_context
 
 
 def test_architect_grounds_duplicate_scenario_without_original_id_expectation():
@@ -122,9 +122,9 @@ def test_architect_grounds_duplicate_scenario_without_original_id_expectation():
 
     ArchitectStage._make_scenarios_self_contained(architecture)
 
-    scenario_input = architecture.test_scenarios[0]["input"]
-    assert "previously recorded accepted result" in scenario_input
-    assert "must not create a new incident or side effect" in scenario_input
+    trusted_context = architecture.test_scenarios[0]["trusted_context"]
+    assert "previously recorded accepted result" in trusted_context
+    assert "must not create a new incident or side effect" in trusted_context
 
 
 def test_architect_adds_catalog_example_to_mandatory_tool_scenario():
@@ -150,6 +150,6 @@ def test_architect_adds_catalog_example_to_mandatory_tool_scenario():
 
     ArchitectStage._make_scenarios_self_contained(architecture)
 
-    scenario_input = architecture.test_scenarios[0]["input"]
-    assert 'connection_id="azure-diagnostics"' in scenario_input
-    assert 'path="/incidents/INC-123/diagnostics"' in scenario_input
+    trusted_context = architecture.test_scenarios[0]["trusted_context"]
+    assert 'connection_id="azure-diagnostics"' in trusted_context
+    assert 'path="/incidents/INC-123/diagnostics"' in trusted_context

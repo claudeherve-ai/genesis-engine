@@ -108,6 +108,7 @@ class TestScenario(BaseModel):
     expected_outputs: List[str] = Field(default_factory=list)
     expected_tools: List[str] = Field(default_factory=list)
     route_to: Optional[str] = None
+    trusted_context: str = ""
 
 
 class AgentArchitecture(BaseModel):

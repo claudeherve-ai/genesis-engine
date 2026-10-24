@@ -296,8 +296,9 @@ class ArchitectStage:
                     if expects_original_id
                     else ""
                 )
-                scenario["input"] = (
-                    f"{scenario_input.rstrip()} A prior accepted response for "
+                scenario["trusted_context"] = (
+                    "The server-side idempotency registry contains a prior "
+                    "accepted response for "
                     "this idempotency key returned a previously recorded "
                     f"accepted result{original_id_detail}; this request is a "
                     "retry and must not create a new incident or side effect."
@@ -310,10 +311,17 @@ class ArchitectStage:
                 if catalog_tool and catalog_tool.example_usage:
                     examples.append(catalog_tool.example_usage)
             if examples:
-                scenario["input"] = (
-                    f"{str(scenario['input']).rstrip()} For this isolated "
-                    "sandbox test, use these preconfigured invocations exactly "
-                    f"as shown: {'; '.join(examples)}."
+                existing_context = str(
+                    scenario.get("trusted_context", "")
+                ).strip()
+                tool_context = (
+                    "For this isolated sandbox test, these invocations are "
+                    f"preconfigured: {'; '.join(examples)}."
+                )
+                scenario["trusted_context"] = " ".join(
+                    part
+                    for part in (existing_context, tool_context)
+                    if part
                 )
 
     @staticmethod
