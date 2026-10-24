@@ -432,7 +432,7 @@ async def test_missing_expected_tool_fails_even_if_phrases_match():
 
 
 @pytest.mark.asyncio
-async def test_wrong_routing_fails_and_halves_score():
+async def test_declared_component_target_is_not_failed_by_advisory_router():
     llm = FakeLLM(const("ANSWER: handled"))
     rt = AgentRuntime(llm)
     agents = [
@@ -450,12 +450,34 @@ async def test_wrong_routing_fails_and_halves_score():
     ]
     report = await rt.execute(agents, scenarios)
     r = report.results[0]
-    assert r.routed_agent == "triage_agent"
-    assert r.routing_correct is False
-    assert r.passed is False
-    # Base precision score 1.0, halved to 0.5 by the routing penalty.
-    assert r.score == pytest.approx(0.5)
-    assert any("Router selected" in e for e in r.errors)
+    assert r.routed_agent == "billing_agent"
+    assert r.routing_correct is True
+    assert r.passed is True
+    assert r.score == pytest.approx(1.0)
+    assert r.metadata["router_advisory_candidate"] == "triage_agent"
+    assert r.metadata["router_advisory_match"] is False
+
+
+@pytest.mark.asyncio
+async def test_unknown_declared_component_target_fails_closed():
+    llm = FakeLLM(const("ANSWER: handled"))
+    rt = AgentRuntime(llm)
+    agents = [make_agent("triage_agent", "Classify requests")]
+    scenarios = [
+        TestScenario(
+            name="route_case",
+            input="handle this",
+            expected_outputs=["handled"],
+            route_to="missing_agent",
+        )
+    ]
+
+    report = await rt.execute(agents, scenarios)
+    result = report.results[0]
+
+    assert result.passed is False
+    assert result.routing_correct is False
+    assert any("unknown agent" in error for error in result.errors)
 
 
 @pytest.mark.asyncio

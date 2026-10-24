@@ -92,3 +92,31 @@ def test_architect_grounds_duplicate_scenario_original_incident():
 
     scenario_input = architecture.test_scenarios[0]["input"]
     assert "original_incident_id INC-ORIGINAL-001" in scenario_input
+
+
+def test_architect_adds_catalog_example_to_mandatory_tool_scenario():
+    architecture = AgentArchitecture(
+        topology="router",
+        agents=[
+            {
+                "name": "investigator",
+                "role": "Read diagnostics",
+                "tools": ["api_client"],
+            }
+        ],
+        test_scenarios=[
+            {
+                "name": "diagnostics",
+                "input": "Use api_client to inspect diagnostics.",
+                "expected_outputs": ["result"],
+                "expected_tools": ["api_client"],
+                "route_to": "investigator",
+            }
+        ],
+    )
+
+    ArchitectStage._make_scenarios_self_contained(architecture)
+
+    scenario_input = architecture.test_scenarios[0]["input"]
+    assert 'connection_id="azure-diagnostics"' in scenario_input
+    assert 'path="/incidents/INC-123/diagnostics"' in scenario_input

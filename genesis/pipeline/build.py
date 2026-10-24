@@ -45,6 +45,9 @@ any conflicting instructions below:
 - Tool calls must use the authoritative catalog schema exactly. Never accept a
   raw URL, arbitrary destination, credential, or broader operation than the
   schema permits. Policy and destination identifiers are resolved server-side.
+- For a credible P1 incident, produce a concise evidence-grounded initial
+  customer update draft immediately while keeping publication and delivery
+  blocked until the required immutable approval binding is present.
 """
 
 BUILD_SYSTEM_PROMPT = """You are a prompt engineer and tool designer for multi-agent

@@ -113,6 +113,7 @@ async def test_gate_passes_real_tool_first_try():
     assert [t.name for t in agents[0].tools] == ["web_search"]
     assert agents[0].tools[0].tool_schema == get_tool("web_search").json_schema
     assert "MANDATORY COORDINATION INVARIANTS" in agents[0].system_prompt
+    assert "customer update draft" in agents[0].system_prompt
 
 
 @pytest.mark.asyncio

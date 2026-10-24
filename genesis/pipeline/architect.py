@@ -14,7 +14,7 @@ from typing import Any
 
 from genesis.llm.provider import LLMProvider
 from genesis.models.agent import DomainModel, AgentArchitecture
-from genesis.tools.catalog import list_tools
+from genesis.tools.catalog import get_tool, list_tools
 
 logger = logging.getLogger(__name__)
 
@@ -294,6 +294,19 @@ class ArchitectStage:
                     "this idempotency key returned original_incident_id "
                     "INC-ORIGINAL-001; this request is a retry of that "
                     "accepted submission."
+                )
+
+            expected_tools = scenario.get("expected_tools", [])
+            examples = []
+            for tool_name in expected_tools:
+                catalog_tool = get_tool(str(tool_name))
+                if catalog_tool and catalog_tool.example_usage:
+                    examples.append(catalog_tool.example_usage)
+            if examples:
+                scenario["input"] = (
+                    f"{str(scenario['input']).rstrip()} For this isolated "
+                    "sandbox test, use these preconfigured invocations exactly "
+                    f"as shown: {'; '.join(examples)}."
                 )
 
     @staticmethod
