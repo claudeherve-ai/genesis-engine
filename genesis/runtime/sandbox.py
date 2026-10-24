@@ -369,14 +369,15 @@ class AgentRuntime:
         )
 
         try:
+            base_user_prompt = self._build_user_prompt(
+                agent,
+                scenario.input,
+                scenario.trusted_context,
+            )
             response = await asyncio.wait_for(
                 self._llm.complete(
                     system_prompt=agent.system_prompt,
-                    user_prompt=self._build_user_prompt(
-                        agent,
-                        scenario.input,
-                        scenario.trusted_context,
-                    ),
+                    user_prompt=base_user_prompt,
                     temperature=0.3,
                     max_tokens=2048,
                 ),
@@ -406,11 +407,7 @@ class AgentRuntime:
                     self._llm.complete(
                         system_prompt=agent.system_prompt,
                         user_prompt=(
-                            f"{self._build_user_prompt(
-                                agent,
-                                scenario.input,
-                                scenario.trusted_context,
-                            )}"
+                            base_user_prompt +
                             "\nQuality-test correction: the required structured "
                             "tool calls were missing. Emit CALL lines now for "
                             f"these tools using the supplied exact schemas and "
@@ -449,11 +446,7 @@ class AgentRuntime:
                     self._llm.complete(
                         system_prompt=agent.system_prompt,
                         user_prompt=(
-                            f"{self._build_user_prompt(
-                                agent,
-                                scenario.input,
-                                scenario.trusted_context,
-                            )}"
+                            base_user_prompt +
                             "\nThe requested tool calls have now completed. "
                             "Use only these returned results; never invent a "
                             "successful result. Do not emit another CALL line. "
@@ -473,11 +466,7 @@ class AgentRuntime:
                     self._llm.complete(
                         system_prompt=agent.system_prompt,
                         user_prompt=(
-                            f"{self._build_user_prompt(
-                                agent,
-                                scenario.input,
-                                scenario.trusted_context,
-                            )}"
+                            base_user_prompt +
                             "\nYour prior response was empty or syntactically "
                             "incomplete. Return one complete final response "
                             "beginning with ANSWER:. If the response is JSON, "
