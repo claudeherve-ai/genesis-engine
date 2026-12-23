@@ -326,7 +326,7 @@ MODEL = (
     or (
         os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
         if PROVIDER == "anthropic"
-        else os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5.6-terra")
+        else os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-6.3-astra")
     )
 )
 STOPWORDS = {"the", "a", "an", "is", "are", "to", "for", "of", "and", "or",
@@ -508,7 +508,7 @@ if __name__ == "__main__":
                 ".env.example": (
                     "# Select azure_openai or anthropic.\n"
                     "GENESIS_LLM_PROVIDER=azure_openai\n"
-                    "GENESIS_LLM_MODEL=gpt-5.6-terra\n"
+                    "GENESIS_LLM_MODEL=gpt-6.3-astra\n"
                     "GENESIS_LLM_AUTH_MODE=default_credential\n"
                     "\n# Required for Microsoft Foundry / Azure OpenAI v1.\n"
                     "AZURE_OPENAI_ENDPOINT=https://<resource>.services.ai.azure.com/openai/v1/\n"

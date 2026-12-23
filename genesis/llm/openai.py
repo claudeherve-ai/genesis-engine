@@ -48,7 +48,7 @@ def _normalize_auth_mode(value: str) -> str:
 
 def _uses_fixed_sampling(model: str) -> bool:
     name = model.lower()
-    return name.startswith(("gpt-5", "o1", "o3", "o4"))
+    return name.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
 class OpenAIProvider(LLMProvider):
@@ -127,7 +127,7 @@ class OpenAIProvider(LLMProvider):
             default_model
             or os.getenv("GENESIS_LLM_MODEL")
             or os.getenv("AZURE_OPENAI_DEPLOYMENT")
-            or "gpt-5.6-terra"
+            or "gpt-6.3-astra"
         )
 
     async def complete(

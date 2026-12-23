@@ -17,7 +17,7 @@ class _Responses:
         self.kwargs = kwargs
         return SimpleNamespace(
             output_text='{"status":"ok"}',
-            model="gpt-5.6-terra",
+            model="gpt-6.3-astra",
             usage=SimpleNamespace(
                 input_tokens=11,
                 output_tokens=7,
@@ -90,7 +90,7 @@ async def test_complete_uses_responses_api(monkeypatch):
         api_key="test-key",
         azure_endpoint="https://example.services.ai.azure.com",
         auth_mode="api_key",
-        default_model="gpt-5.6-terra",
+        default_model="gpt-6.3-astra",
     )
 
     response = await provider.complete(
@@ -102,7 +102,7 @@ async def test_complete_uses_responses_api(monkeypatch):
     )
 
     assert client.responses.kwargs == {
-        "model": "gpt-5.6-terra",
+        "model": "gpt-6.3-astra",
         "instructions": "Follow the contract.",
         "input": "Return JSON.",
         "max_output_tokens": 100,
