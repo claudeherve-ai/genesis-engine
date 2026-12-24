@@ -6,7 +6,6 @@ log streaming, deployment packaging, and feedback endpoints.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from typing import Optional
@@ -28,8 +27,15 @@ from genesis.api.dependencies import (
     get_deployment_target,
     get_knowledge_store,
 )
-from genesis.security.auth import require_user, require_admin, Principal
+from genesis.security.auth import (
+    require_user,
+    require_admin,
+    get_principal,
+    auth_enabled,
+    Principal,
+)
 from genesis.security.secrets import encrypt_config_secrets, decrypt_config_secrets
+from genesis.orchestrator.executor import BuildCapacityError, build_executor
 from genesis.observability.cost import get_cost_tracker
 from genesis.feedback.collector import FeedbackCollector, AgentMetrics
 from genesis.tools.catalog import (
@@ -40,7 +46,46 @@ from genesis.tools.catalog import (
 )
 
 logger = logging.getLogger("genesis.api")
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", dependencies=[Depends(require_user)])
+
+
+async def _record_capacity_rejection(
+    build: Build,
+    build_repo: BuildRepository,
+    project: Project | None,
+    project_repo: ProjectRepository,
+    error: BuildCapacityError,
+) -> None:
+    build.status = BuildStatus.FAILED
+    build.error = str(error)
+    build.completed_at = datetime.now(timezone.utc)
+    await build_repo.update(build)
+    if project:
+        project.status = "failed"
+        await project_repo.update(project)
+
+
+def _serialize_build(build: Build) -> dict:
+    """Return the persisted build plus client-facing lifecycle flags."""
+    payload = build.model_dump()
+    payload.update(
+        is_terminal=build.is_terminal,
+        is_paused=build.is_paused,
+        is_running=build.is_running,
+    )
+    return payload
+
+
+@router.get("/session")
+async def get_session_info(principal: Principal = Depends(get_principal)):
+    """Return browser-safe authentication state for the control-room UI."""
+    auth_is_enabled = auth_enabled()
+    return {
+        "auth_enabled": auth_is_enabled,
+        "authenticated": not auth_is_enabled or not principal.anonymous,
+        "principal": principal.key_id,
+        "role": "admin" if principal.is_admin else "user",
+    }
 
 
 # ────────────────────────────────────────────────────
@@ -146,10 +191,15 @@ async def trigger_build(
     project.status = "building"
     await project_repo.update(project)
 
-    # Fire-and-forget the pipeline (client polls for status)
-    asyncio.create_task(_run_pipeline(build))
+    try:
+        build_executor.submit(lambda: _run_pipeline(build))
+    except BuildCapacityError as exc:
+        await _record_capacity_rejection(
+            build, build_repo, project, project_repo, exc
+        )
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
-    return build.model_dump()
+    return _serialize_build(build)
 
 
 @router.get("/projects/{project_id}/builds")
@@ -159,7 +209,7 @@ async def list_builds(
 ):
     """List builds for a project."""
     builds = await build_repo.list_by_project(project_id)
-    return {"items": [b.model_dump() for b in builds], "total": len(builds)}
+    return {"items": [_serialize_build(b) for b in builds], "total": len(builds)}
 
 
 @router.get("/builds/{build_id}")
@@ -171,7 +221,7 @@ async def get_build(
     build = await build_repo.get(build_id)
     if not build:
         raise HTTPException(status_code=404, detail="Build not found")
-    return build.model_dump()
+    return _serialize_build(build)
 
 
 @router.get("/builds/{build_id}/logs")
@@ -406,8 +456,13 @@ async def generate(
     project.status = "building"
     await project_repo.update(project)
 
-    # Fire-and-forget pipeline
-    asyncio.create_task(_run_pipeline(build))
+    try:
+        build_executor.submit(lambda: _run_pipeline(build))
+    except BuildCapacityError as exc:
+        await _record_capacity_rejection(
+            build, build_repo, project, project_repo, exc
+        )
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
     return {
         "build_id": build.id,
@@ -446,8 +501,12 @@ async def _run_pipeline(build: Build) -> None:
         project = await project_repo.get(result.project_id)
         if project:
             if result.status == BuildStatus.COMPLETED:
-                project.status = "deployed"
-                project.active_build_id = result.id
+                deployment = (result.artifacts or {}).get("deployment", {})
+                if deployment.get("status") == "active":
+                    project.status = "deployed"
+                    project.active_build_id = result.id
+                else:
+                    project.status = "ready"
             elif result.status == BuildStatus.AWAITING_APPROVAL:
                 # Paused for human approval — keep it "building", not failed.
                 project.status = "building"
@@ -708,7 +767,13 @@ async def rebuild(
         project.status = "building"
         await project_repo.update(project)
 
-    asyncio.create_task(_run_pipeline(child))
+    try:
+        build_executor.submit(lambda: _run_pipeline(child))
+    except BuildCapacityError as exc:
+        await _record_capacity_rejection(
+            child, build_repo, project, project_repo, exc
+        )
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
     return {
         "build_id": child.id,
@@ -904,13 +969,16 @@ async def rollback_project(
         logger.exception("Rollback deploy failed for project %s", project_id)
         raise HTTPException(status_code=502, detail=f"Rollback failed: {exc}") from exc
 
+    deployment = (target_build.artifacts or {}).get("deployment", {})
+    refreshed_project = await project_repo.get(project_id)
     return {
         "project_id": project_id,
-        "active_build_id": target_build.id,
-        "status": "deployed",
-        "endpoint_url": (target_build.artifacts or {})
-        .get("deployment", {})
-        .get("endpoint_url"),
+        "active_build_id": (
+            refreshed_project.active_build_id if refreshed_project else None
+        ),
+        "status": "deployed" if deployment.get("live") else "ready",
+        "release_state": deployment.get("release_state", "package_ready"),
+        "endpoint_url": deployment.get("endpoint_url"),
     }
 
 

@@ -2,9 +2,10 @@
 
 > **AI that builds AI.**
 
-Describe a problem in one sentence. Genesis Engine designs, builds, **really executes & tests**,
-and deploys a complete multi-agent system — with verified tools, citations from live docs,
-cost tracking, and a one-click deploy package.
+Describe a problem in one sentence. Genesis Engine designs, builds, executes, and tests
+a multi-agent system, then either deploys it to a configured target or produces a
+functional deployment package. Tool calls in the deterministic TEST sandbox are simulated
+and labeled as such; a release is only marked active when a target confirms deployment.
 
 **Version 0.4.0** · FastAPI · Async pipeline · Runs green **offline** (no API keys required for tests/UI).
 
@@ -17,7 +18,7 @@ You give it a sentence. A 5-stage async pipeline does the rest:
 ```
 ANALYZE  →  ARCHITECT  →  BUILD  →  TEST  →  DEPLOY
    ↓            ↓           ↓        ↓         ↓
- Domain      Agent       Agent    REAL     Deploy
+ Domain      Agent       Agent    Prompt   Deploy or
  Model      Topology +   Defs +   exec +   package +
            Scenarios    Tool      scored   guides
                         validation transcripts
@@ -25,18 +26,22 @@ ANALYZE  →  ARCHITECT  →  BUILD  →  TEST  →  DEPLOY
 ```
 
 ### What makes it different
-- **Real execution, not simulation.** The TEST stage runs the generated agents against concrete
-  scenarios (input + expected outputs + expected tools) through `AgentRuntime`, then scores from
-  reality and persists **visible transcripts**.
+- **Prompt execution with explicit evidence.** TEST runs generated system prompts against
+  concrete scenarios and persists visible transcripts. Output and routing checks are real;
+  catalog tool handlers are deterministic simulations whose execution mode is recorded.
 - **Hallucination gate.** BUILD validates every tool an agent claims to use; hallucinated tools
   trigger a retry. Research is grounded against **live Microsoft Learn docs** (MCP) and a real
   search provider, with **citations** surfaced end-to-end.
-- **Enterprise-ready.** API-key auth + RBAC, rate limiting, Fernet-encrypted secrets in the deploy
-  path, cost/token tracking with per-stage budgets, and optional OpenTelemetry traces.
+- **Production-safe profile.** Production startup fails closed without durable PostgreSQL,
+  API auth, persistent encryption, explicit CORS, and a configured LLM provider. The API also
+  includes rate limiting, readiness checks, security headers, and Azure Monitor telemetry.
 - **Smart & sticky.** Multi-model routing, a persistent knowledge store with grounding, a
   feedback → auto-rebuild loop, and an offline eval regression suite with golden datasets.
 - **A platform.** Template/recipe gallery, agent versioning + rollback, human-in-the-loop approval
   gate, and a one-click deploy package (Docker / Compose / Azure Container Apps / Kubernetes).
+- **Functional handoff.** The portable package routes requests, executes each generated system
+  prompt through Azure OpenAI or Anthropic, exposes readiness, and states when external tool
+  handlers are unavailable instead of returning a canned success.
 
 ---
 
@@ -113,7 +118,9 @@ curl http://localhost:8000/v1/builds/<build_id>/deploy-package
 ```bash
 docker build -t genesis-engine:0.4.0 .
 docker run -p 8000:8000 \
-  -e AZURE_OPENAI_API_KEY=$AZURE_OPENAI_API_KEY \
+  -e GENESIS_LLM_PROVIDER=azure_openai \
+  -e GENESIS_LLM_AUTH_MODE=api_key \
+  -e GENESIS_LLM_API_KEY=$GENESIS_LLM_API_KEY \
   -e AZURE_OPENAI_ENDPOINT=$AZURE_OPENAI_ENDPOINT \
   genesis-engine:0.4.0
 ```
@@ -127,7 +134,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY}
+      GENESIS_LLM_PROVIDER: ${GENESIS_LLM_PROVIDER:-azure_openai}
+      GENESIS_LLM_MODEL: ${GENESIS_LLM_MODEL}
+      GENESIS_LLM_AUTH_MODE: ${GENESIS_LLM_AUTH_MODE:-api_key}
+      GENESIS_LLM_API_KEY: ${GENESIS_LLM_API_KEY}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
       GENESIS_API_KEYS: ${GENESIS_API_KEYS}      # optional: enables auth
       GENESIS_SECRET_KEY: ${GENESIS_SECRET_KEY}  # optional: Fernet secret encryption
@@ -139,29 +149,40 @@ docker compose up --build
 
 ### Azure Container Apps
 
-```bash
-# Build and push to ACR
-az acr build --registry <your_registry> --image genesis-engine:0.4.0 .
+The repository includes `azure.yaml`, modular Bicep under `infra/`, and an OIDC GitHub
+Actions workflow. The production design reuses the existing Container Apps environment,
+ACR, Key Vault, managed identity, and Log Analytics workspace, and provisions PostgreSQL
+Flexible Server plus workspace-based Application Insights. The app remains in East US 2;
+`AZURE_POSTGRES_LOCATION` is independently configurable and currently targets Central US
+because this subscription is restricted from provisioning PostgreSQL in East US 2.
+The Container App uses its user-assigned managed identity for Foundry inference with the
+least-privilege `Cognitive Services OpenAI User` role; no model API key is required.
 
-# Deploy
-az containerapp create \
-  --name genesis-engine \
-  --resource-group <your_rg> \
-  --environment <your_aca_env> \
-  --image <your_registry>.azurecr.io/genesis-engine:0.4.0 \
-  --target-port 8000 --ingress external \
-  --env-vars \
-    AZURE_OPENAI_API_KEY=secretref:openai-key \
-    AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com \
-    GENESIS_SECRET_KEY=secretref:genesis-secret
+```bash
+# Configure the AZD values described in .azure/deployment-plan.md, including the
+# current serving image and production revision discovered from Container Apps.
+azd provision --preview
+azd provision --no-prompt
+# Verify the managed identity has AcrPull before continuing.
+azd deploy api --no-prompt
 ```
+
+Production deployment remains approval-gated. Validate the Bicep what-if and rotate the
+credential identified in the deployment plan before sending traffic to a new revision.
+Provisioning pins traffic to the previously healthy revision; the candidate must pass
+revision-specific health, readiness, and authenticated session probes before a staged
+10% -> 50% -> 100% traffic shift.
+Operational release, rollback, credential-rotation, and restore procedures are in
+[`docs/operations-runbook.md`](docs/operations-runbook.md).
 
 ### Kubernetes
 
 ```bash
 kubectl create deployment genesis --image=<registry>/genesis-engine:0.4.0
 kubectl set env deployment/genesis \
-  AZURE_OPENAI_API_KEY=<key> AZURE_OPENAI_ENDPOINT=<endpoint>
+  GENESIS_LLM_PROVIDER=anthropic GENESIS_LLM_MODEL=<model> \
+  GENESIS_LLM_AUTH_MODE=api_key \
+  GENESIS_LLM_API_KEY=<key>
 kubectl expose deployment genesis --port=80 --target-port=8000 --type=LoadBalancer
 ```
 
@@ -172,36 +193,52 @@ kubectl expose deployment genesis --port=80 --target-port=8000 --type=LoadBalanc
 
 ## Configuration
 
-All configuration is via environment variables. Everything has a safe default; the server runs
-with **none** of these set (auth open, no LLM = pipeline disabled, SQLite database).
+All configuration is via environment variables. Development remains zero-config. Setting
+`GENESIS_ENV=production` enables fail-closed validation and rejects development defaults.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `GENESIS_HOST` | `0.0.0.0` | Server bind host |
 | `GENESIS_PORT` | `8000` | Server port |
 | `GENESIS_DB` | `sqlite:///genesis.db` | Database URL |
-| `CORS_ORIGINS` | `*` | Comma-separated allowed origins |
-| `AZURE_OPENAI_API_KEY` | — | Enables the build pipeline (Azure OpenAI) |
-| `AZURE_OPENAI_ENDPOINT` | — | Azure OpenAI endpoint |
-| `AZURE_OPENAI_API_VERSION` | `2024-12-01-preview` | Azure OpenAI API version |
-| `ANTHROPIC_API_KEY` | — | Optional model provider (routing) |
+| `GENESIS_ENV` | `development` | Runtime safety profile |
+| `GENESIS_CORS_ORIGINS` | `http://localhost:8000` | Comma-separated allowed origins |
+| `GENESIS_MAX_CONCURRENT_BUILDS` | `2` | Concurrent pipelines per API replica |
+| `GENESIS_MAX_QUEUED_BUILDS` | `20` | Process-local admission capacity |
+| `GENESIS_LLM_PROVIDER` | `auto` | Primary provider: `azure_openai` or `anthropic` |
+| `GENESIS_LLM_MODEL` | provider default | Deployment/model name |
+| `GENESIS_LLM_AUTH_MODE` | `auto` | Azure authentication: `managed_identity`, `default_credential`, or `api_key` |
+| `GENESIS_LLM_API_KEY` | — | Provider-neutral API key when `GENESIS_LLM_AUTH_MODE=api_key` |
+| `AZURE_OPENAI_API_KEY` | — | Legacy/provider-specific Azure OpenAI key |
+| `AZURE_OPENAI_ENDPOINT` | — | Foundry v1 endpoint ending in `/openai/v1/` |
+| `AZURE_OPENAI_TOKEN_SCOPE` | `https://ai.azure.com/.default` | Microsoft Entra token audience |
+| `AZURE_CLIENT_ID` | — | User-assigned managed identity client ID in Azure |
+| `ANTHROPIC_API_KEY` | — | Legacy/provider-specific Anthropic key |
+| `ANTHROPIC_MODEL` | Claude Sonnet | Anthropic model when generic model is unset |
 | `GEMINI_API_KEY` | — | Optional model provider (routing) |
 | `DEEPSEEK_API_KEY` | — | Optional model provider (routing) |
 | `TAVILY_API_KEY` | — | Real web search (DuckDuckGo fallback when unset) |
 | `AGENTSYSTEM_ENDPOINT` | `http://localhost:8000` | Deploy target endpoint |
 | `AGENTSYSTEM_API_KEY` | — | Deploy target auth |
-| `GENESIS_API_KEYS` | — | `admin:KEY,user:KEY` — enables auth + RBAC (open when unset) |
+| `GENESIS_API_KEYS` | — | `KEY:admin,KEY:user` — enables auth + RBAC (open when unset) |
 | `GENESIS_SECRET_KEY` | — | Fernet key for secret encryption in deploy configs |
 | `AZURE_KEY_VAULT_URL` | — | Optional Key Vault for secret resolution |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | — | Enables Azure Monitor OpenTelemetry |
 | `GENESIS_RATE_LIMIT` | `600` | Requests/min per key or IP |
 | `GENESIS_RATE_BURST` | = rate limit | Burst allowance |
 | `GENESIS_OTEL_ENABLED` | `false` | Enable OpenTelemetry tracing |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | OTLP traces export endpoint |
 
 ### Auth & RBAC
-Set `GENESIS_API_KEYS="admin:<adminkey>,user:<userkey>"` to require an `X-API-Key` header.
+Set `GENESIS_API_KEYS="<adminkey>:admin,<userkey>:user"` to require an `X-API-Key` header.
 `admin` keys can approve/reject builds and roll back projects; `user` keys can build and read.
 When `GENESIS_API_KEYS` is unset, the API is **open** (anonymous admin) for local dev and tests.
+
+### Current execution boundary
+
+Build admission is bounded but process-local. It protects one replica from overload; it is
+not a durable cross-replica queue. A process restart can interrupt an in-flight build, so
+high-scale operation should move pipeline execution to a durable worker/lease service.
 
 ---
 

@@ -107,6 +107,10 @@ class TestStage:
         """
         self.scenarios = list(scenarios)
 
+    def set_topology(self, topology: str) -> None:
+        """Configure topology-aware execution behavior for the next run."""
+        self._runtime.set_topology(topology)
+
     async def run(self, agents: List[AgentDefinition]) -> TestResults:
         """Run the TEST stage.
 
@@ -178,7 +182,7 @@ class TestStage:
             expected_parts = []
             if r.expected_total:
                 expected_parts.append(
-                    f"{r.expected_total} required phrase(s)"
+                    f"required phrases={r.outputs_expected}"
                 )
             if r.tools_expected:
                 expected_parts.append(f"tools={r.tools_expected}")

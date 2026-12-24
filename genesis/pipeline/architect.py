@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from genesis.llm.provider import LLMProvider
 from genesis.models.agent import DomainModel, AgentArchitecture
+from genesis.tools.catalog import get_tool, list_tools
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +66,12 @@ Design principles:
 - Provide 5-10 concrete test_scenarios grounded in the domain's intents and
   success criteria. Each scenario MUST be independently checkable: name a
   routing target (route_to), and where possible list expected_outputs
-  (exact substrings) and expected_tools (tools that must actually run)."""
+  (1-3 short phrases or keywords) and expected_tools (tools that must actually
+  run). Default expected_tools to an empty array. A tool is mandatory only when
+  the scenario input explicitly names that exact tool and asks the agent to use
+  it; merely giving an agent access to a tool does not make its use mandatory.
+  Use only tools explicitly listed in the REAL TOOL CATALOG supplied in the user
+  prompt. If no listed tool is explicitly required, leave expected_tools empty."""
 
 STRICTER_RETRY_PROMPT = """You are a systems architect specializing in multi-agent
 systems. Given a domain model, design the optimal agent topology.
@@ -136,6 +143,8 @@ class ArchitectStage:
                     architecture.test_scenarios = self._synthesize_scenarios(
                         domain_model, architecture
                     )
+                self._normalize_catalog_tools(architecture)
+                self._make_scenarios_self_contained(architecture)
                 logger.info(
                     "ARCHITECT stage complete — topology=%s, agents=%d, "
                     "scenarios=%d",
@@ -197,8 +206,123 @@ class ArchitectStage:
             "",
             "Success Criteria:",
             *[f"  - {s}" for s in domain_model.success_criteria],
+            "",
+            "REAL TOOL CATALOG — use only these exact tool names:",
+            *[
+                f"  - {tool.name}: {tool.description}"
+                for tool in list_tools()
+            ],
         ])
         return "\n".join(lines)
+
+    @staticmethod
+    def _normalize_catalog_tools(architecture: AgentArchitecture) -> None:
+        allowed = {tool.name for tool in list_tools()}
+        removed: set[str] = set()
+        non_explicit: set[str] = set()
+
+        for agent in architecture.agents:
+            tools = agent.get("tools", [])
+            if not isinstance(tools, list):
+                tools = []
+            valid = [tool for tool in tools if tool in allowed]
+            removed.update(str(tool) for tool in tools if tool not in allowed)
+            agent["tools"] = valid
+
+        for scenario in architecture.test_scenarios:
+            tools = scenario.get("expected_tools", [])
+            if not isinstance(tools, list):
+                tools = []
+            scenario_input = str(scenario.get("input", "")).lower()
+            valid = [
+                tool
+                for tool in tools
+                if tool in allowed and str(tool).lower() in scenario_input
+            ]
+            removed.update(str(tool) for tool in tools if tool not in allowed)
+            non_explicit.update(
+                str(tool)
+                for tool in tools
+                if tool in allowed and str(tool).lower() not in scenario_input
+            )
+            scenario["expected_tools"] = valid
+
+        if removed:
+            logger.warning(
+                "ARCHITECT removed tools outside the trusted catalog: %s",
+                sorted(removed),
+            )
+        if non_explicit:
+            logger.info(
+                "ARCHITECT removed non-explicit mandatory tool expectations: %s",
+                sorted(non_explicit),
+            )
+
+    @staticmethod
+    def _make_scenarios_self_contained(
+        architecture: AgentArchitecture,
+    ) -> None:
+        """Ground stateful expectations in explicit scenario input fixtures."""
+        for scenario in architecture.test_scenarios:
+            expected = {
+                str(item).strip().lower()
+                for item in scenario.get("expected_outputs", [])
+            }
+            scenario_input = str(scenario.get("input", ""))
+            lowered = scenario_input.lower()
+            expects_original_id = any(
+                "original_incident_id" in item
+                or "original incident id" in item
+                for item in expected
+            )
+            duplicate_case = (
+                "duplicate" in expected
+                or "no_duplicate_side_effects" in expected
+                or "idempotency" in lowered
+                or "retry" in lowered
+            )
+            has_prior_outcome = any(
+                marker in lowered
+                for marker in (
+                    "prior accepted",
+                    "previously recorded",
+                    "original_incident_id",
+                    "original incident id",
+                )
+            )
+            if duplicate_case and not has_prior_outcome:
+                original_id_detail = (
+                    " and original_incident_id INC-ORIGINAL-001"
+                    if expects_original_id
+                    else ""
+                )
+                scenario["trusted_context"] = (
+                    "The server-side idempotency registry contains a prior "
+                    "accepted response for "
+                    "this idempotency key returned a previously recorded "
+                    f"accepted result{original_id_detail}; this request is a "
+                    "retry and must not create a new incident or side effect."
+                )
+
+            expected_tools = scenario.get("expected_tools", [])
+            examples = []
+            for tool_name in expected_tools:
+                catalog_tool = get_tool(str(tool_name))
+                if catalog_tool and catalog_tool.example_usage:
+                    examples.append(catalog_tool.example_usage)
+            if examples:
+                existing_context = str(
+                    scenario.get("trusted_context", "")
+                ).strip()
+                tool_context = (
+                    "For this isolated sandbox test, these invocations are "
+                    f"preconfigured: {'; '.join(examples)}."
+                )
+                scenario["trusted_context"] = " ".join(
+                    part
+                    for part in (existing_context, tool_context)
+                    if part
+                )
 
     @staticmethod
     def _parse_json(content: str) -> dict[str, Any]:

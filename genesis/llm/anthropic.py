@@ -12,12 +12,19 @@ class AnthropicProvider(LLMProvider):
     def __init__(
         self,
         api_key: Optional[str] = None,
-        default_model: str = "claude-sonnet-4-20250514",
+        default_model: Optional[str] = None,
     ):
         self.client = AsyncAnthropic(
-            api_key=api_key or os.getenv("ANTHROPIC_API_KEY"),
+            api_key=api_key
+            or os.getenv("GENESIS_LLM_API_KEY")
+            or os.getenv("ANTHROPIC_API_KEY"),
         )
-        self.default_model = default_model
+        self.default_model = (
+            default_model
+            or os.getenv("GENESIS_LLM_MODEL")
+            or os.getenv("ANTHROPIC_MODEL")
+            or "claude-sonnet-4-20250514"
+        )
 
     async def complete(
         self,

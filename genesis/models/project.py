@@ -10,6 +10,7 @@ import uuid
 class ProjectStatus(str, Enum):
     ACTIVE = "active"
     BUILDING = "building"
+    READY = "ready"
     DEPLOYED = "deployed"
     FAILED = "failed"
 

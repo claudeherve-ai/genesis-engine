@@ -220,7 +220,7 @@ def test_versions_unknown_project_404(monkeypatch):
 # ── Rollback ─────────────────────────────────────────────────
 
 
-def test_rollback_flips_active_pointer(monkeypatch):
+def test_dry_run_rollback_preserves_live_pointer(monkeypatch):
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}", description="x")
     t0 = datetime.now(timezone.utc)
     b1 = Build(
@@ -247,11 +247,13 @@ def test_rollback_flips_active_pointer(monkeypatch):
             json={"build_id": b1.id},
         )
         assert r.status_code == 202, r.text
-        assert r.json()["active_build_id"] == b1.id
+        assert r.json()["active_build_id"] == b2.id
+        assert r.json()["status"] == "ready"
+        assert r.json()["release_state"] == "package_ready"
 
     refreshed = _fetch_project(project.id)
-    assert refreshed.active_build_id == b1.id
-    assert refreshed.status == "deployed"
+    assert refreshed.active_build_id == b2.id
+    assert refreshed.status == "ready"
 
 
 def test_rollback_build_not_in_project_404(monkeypatch):
@@ -303,7 +305,7 @@ def test_approval_state_reflects_pause(monkeypatch):
         assert body["decision"] is None
 
 
-def test_approve_paused_build_deploys(monkeypatch):
+def test_approve_paused_build_creates_dry_run_release(monkeypatch):
     project, build = _paused_build()
     _persist(project, build)
     with _client(monkeypatch) as client:
@@ -320,8 +322,8 @@ def test_approve_paused_build_deploys(monkeypatch):
         assert approval["decision"]["approver"] == "alice"
 
     refreshed = _fetch_project(project.id)
-    assert refreshed.active_build_id == build.id
-    assert refreshed.status == "deployed"
+    assert refreshed.active_build_id is None
+    assert refreshed.status == "ready"
 
 
 def test_approve_non_paused_build_409(monkeypatch):

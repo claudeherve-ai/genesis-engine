@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Text,
     JSON,
+    text,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
@@ -18,6 +19,7 @@ DATABASE_URL = os.getenv("GENESIS_DB", "sqlite:///genesis.db")
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {},
+    pool_pre_ping=True,
     echo=False,
 )
 Base = declarative_base()
@@ -56,6 +58,7 @@ class BuildRecord(Base):
     parent_build_id = Column(String, nullable=True, index=True)
     feedback_seed = Column(Text, nullable=True)
     created_at = Column(DateTime)
+    persisted_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
 
 
@@ -87,6 +90,7 @@ _ADDITIVE_COLUMNS = {
     "builds": {
         "parent_build_id": "VARCHAR",
         "feedback_seed": "TEXT",
+        "persisted_at": "DATETIME",
     },
     "projects": {
         "active_build_id": "VARCHAR",
@@ -116,6 +120,16 @@ def _apply_additive_migrations() -> None:
 def get_session() -> Session:
     """Get a new database session."""
     return SessionLocal()
+
+
+def check_database() -> tuple[bool, str]:
+    """Run the minimal database probe used by the readiness endpoint."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True, "connected"
+    except Exception as exc:  # readiness must return a diagnostic, not crash
+        return False, f"{type(exc).__name__}: {exc}"
 
 
 # Auto-init on import for simplicity

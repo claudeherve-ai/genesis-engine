@@ -1,0 +1,16 @@
+name: genesis-engine
+metadata:
+  template: azd-init
+
+infra:
+  provider: bicep
+  path: infra
+
+services:
+  api:
+    project: .
+    host: containerapp
+    language: python
+    docker:
+      path: Dockerfile
+      context: .

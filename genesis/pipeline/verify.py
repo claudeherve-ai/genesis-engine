@@ -23,6 +23,18 @@ For each agent, check:
 3. Skills cover relevant procedures
 4. Coordination rules make sense for the topology
 
+Pass/fail policy:
+- Set passed=false only for a BLOCKING defect that makes the system unsafe,
+  materially incorrect, nonfunctional, or impossible to implement reliably.
+- Blocking examples include a missing required agent, fake or unauthorized
+  tools, contradictory routing with no safe fallback, absent high-risk
+  escalation, instructions to invent facts, or no usable input/output contract.
+- Non-blocking hardening, optimization, richer schemas, or optional operational
+  enhancements should remain in issues/recommendations but must not force
+  passed=false when the system is safe, coherent, implementable, and testable.
+- A score of 0.80 or greater means production-ready with possible non-blocking
+  improvements. Keep passed and score consistent with this policy.
+
 Return valid JSON:
 {
   "passed": true,
@@ -59,8 +71,10 @@ async def verify_agents(
             {
                 "name": a.get("name"),
                 "role": a.get("role"),
-                "system_prompt": (a.get("system_prompt", ""))[:500],
-                "tools": [t.get("name") for t in a.get("tools", [])],
+                "system_prompt": (a.get("system_prompt", ""))[:4000],
+                "tools": a.get("tools", []),
+                "skills": a.get("skills", []),
+                "coordination_rules": a.get("coordination_rules", {}),
             }
             for a in agents
         ],
@@ -74,12 +88,21 @@ async def verify_agents(
             max_tokens=4096,
         )
         result = json.loads(_extract_json(response.content))
+        if not isinstance(result, dict):
+            raise ValueError("Verification response must be a JSON object")
+        if not isinstance(result.get("passed"), bool):
+            raise ValueError("Verification response must include boolean 'passed'")
+        score = result.get("score")
+        if not isinstance(score, (int, float)) or isinstance(score, bool):
+            raise ValueError("Verification response must include numeric 'score'")
+        if not 0 <= float(score) <= 1:
+            raise ValueError("Verification score must be between 0 and 1")
         logger.info("Verification: score=%.2f, passed=%s, issues=%d",
                     result.get("score", 0), result.get("passed"), len(result.get("issues", [])))
         return result
     except Exception as e:
-        logger.warning("Verification failed (non-fatal): %s", e)
-        return {"passed": True, "score": 0.7, "issues": [str(e)], "agents": []}
+        logger.exception("Verification failed: %s", e)
+        raise RuntimeError(f"Agent verification failed: {e}") from e
 
 
 def _extract_json(content: str) -> str:

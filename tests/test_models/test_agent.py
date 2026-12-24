@@ -201,6 +201,24 @@ class TestAgentDefinition:
         ad = AgentDefinition(name="a", role="r", system_prompt="p")
         assert ad.config_yaml == ""
 
+    def test_config_yaml_rejects_invalid_yaml(self):
+        with pytest.raises(ValidationError, match="valid YAML"):
+            AgentDefinition(
+                name="agent",
+                role="role",
+                system_prompt="prompt",
+                config_yaml="name: [unterminated",
+            )
+
+    def test_config_yaml_rejects_non_mapping(self):
+        with pytest.raises(ValidationError, match="YAML mapping"):
+            AgentDefinition(
+                name="agent",
+                role="role",
+                system_prompt="prompt",
+                config_yaml="- first\n- second",
+            )
+
     def test_model_dump_safe_no_secrets(self):
         ad = AgentDefinition(
             name="agent",

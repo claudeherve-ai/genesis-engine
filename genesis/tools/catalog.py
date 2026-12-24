@@ -176,7 +176,10 @@ _register(CatalogTool(
 
 _register(CatalogTool(
     name="email_send",
-    description="Send emails via SMTP or email API (SendGrid, Mailgun, AWS SES)",
+    description=(
+        "Send an approved, immutable communication version to a preconfigured "
+        "recipient group"
+    ),
     category="communication",
     endpoint="https://api.sendgrid.com/v3/mail/send",
     auth_required=True,
@@ -185,21 +188,41 @@ _register(CatalogTool(
     json_schema={
         "type": "object",
         "properties": {
-            "to": {"type": "string", "description": "Recipient email"},
+            "recipient_id": {
+                "type": "string",
+                "description": "Server-configured, policy-approved recipient identifier",
+            },
             "subject": {"type": "string"},
             "body": {"type": "string"},
             "html": {"type": "boolean", "default": False},
+            "approval_id": {"type": "string"},
+            "artifact_id": {"type": "string"},
+            "version_id": {"type": "string"},
+            "content_hash": {"type": "string"},
         },
-        "required": ["to", "subject", "body"],
+        "required": [
+            "recipient_id",
+            "subject",
+            "body",
+            "approval_id",
+            "artifact_id",
+            "version_id",
+            "content_hash",
+        ],
     },
     rate_limit="100/day",
     requires_configuration=True,
-    example_usage='email_send(to="user@example.com", subject="Hello", body="Message")',
+    example_usage=(
+        'email_send(recipient_id="customer-primary", subject="Update", '
+        'body="Message", approval_id="approval-123", '
+        'artifact_id="message-123", version_id="v3", '
+        'content_hash="sha256:...")'
+    ),
 ))
 
 _register(CatalogTool(
     name="notification_send",
-    description="Send notifications via Slack, Discord, or Telegram webhooks",
+    description="Send a notification to a server-configured, policy-approved destination",
     category="communication",
     endpoint="https://hooks.slack.com/services/...",
     auth_required=True,
@@ -208,22 +231,32 @@ _register(CatalogTool(
     json_schema={
         "type": "object",
         "properties": {
-            "channel": {"type": "string", "enum": ["slack", "discord", "telegram"]},
+            "destination_id": {
+                "type": "string",
+                "description": "Allowlisted destination identifier resolved server-side",
+            },
+            "policy_id": {
+                "type": "string",
+                "description": "Policy authorizing this destination and event",
+            },
             "message": {"type": "string"},
             "priority": {"type": "string", "enum": ["low", "normal", "urgent"], "default": "normal"},
         },
-        "required": ["channel", "message"],
+        "required": ["destination_id", "policy_id", "message"],
     },
     rate_limit="30/minute",
     requires_configuration=True,
-    example_usage='notification_send(channel="slack", message="Deployment complete!")',
+    example_usage=(
+        'notification_send(destination_id="incident-operations", '
+        'policy_id="p1-escalation", message="Deployment complete!")'
+    ),
 ))
 
 # --- STORAGE TOOLS ---
 
 _register(CatalogTool(
     name="database_query",
-    description="Query SQL databases (PostgreSQL, MySQL, SQLite)",
+    description="Execute a preconfigured read-only database query by allowlisted identifier",
     category="storage",
     endpoint="postgresql://...",
     auth_required=True,
@@ -232,15 +265,17 @@ _register(CatalogTool(
     json_schema={
         "type": "object",
         "properties": {
-            "query": {"type": "string", "description": "SQL query"},
-            "params": {"type": "array", "items": {"type": "string"}, "default": []},
-            "database": {"type": "string", "enum": ["postgresql", "mysql", "sqlite"], "default": "sqlite"},
+            "query_id": {
+                "type": "string",
+                "description": "Server-configured identifier for a read-only query",
+            },
+            "params": {"type": "object", "default": {}},
         },
-        "required": ["query"],
+        "required": ["query_id"],
     },
     rate_limit="1000/hour",
     requires_configuration=True,
-    example_usage='database_query(query="SELECT * FROM users WHERE id = $1", params=["123"])',
+    example_usage='database_query(query_id="incident-by-id", params={"id": "123"})',
 ))
 
 _register(CatalogTool(
@@ -264,22 +299,31 @@ _register(CatalogTool(
 
 _register(CatalogTool(
     name="api_client",
-    description="Make HTTP requests to external APIs (REST, GraphQL)",
+    description="Read from a preconfigured, allowlisted external API connection",
     category="api",
     json_schema={
         "type": "object",
         "properties": {
-            "method": {"type": "string", "enum": ["GET", "POST", "PUT", "DELETE", "PATCH"]},
-            "url": {"type": "string"},
-            "headers": {"type": "object", "default": {}},
-            "body": {"type": "object", "default": {}},
-            "auth_type": {"type": "string", "enum": ["none", "bearer", "api_key", "basic"], "default": "none"},
+            "connection_id": {
+                "type": "string",
+                "description": "Server-configured connection with host and credentials",
+            },
+            "method": {"type": "string", "enum": ["GET", "HEAD"]},
+            "path": {
+                "type": "string",
+                "pattern": "^/",
+                "description": "Relative path on the allowlisted connection",
+            },
+            "query": {"type": "object", "default": {}},
         },
-        "required": ["method", "url"],
+        "required": ["connection_id", "method", "path"],
     },
     rate_limit="1000/hour",
     requires_configuration=True,
-    example_usage='api_client(method="GET", url="https://api.example.com/data", headers={"Authorization": "Bearer TOKEN"})',
+    example_usage=(
+        'api_client(connection_id="azure-diagnostics", method="GET", '
+        'path="/incidents/INC-123/diagnostics")'
+    ),
 ))
 
 _register(CatalogTool(

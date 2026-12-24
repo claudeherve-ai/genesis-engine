@@ -1,0 +1,260 @@
+name: Validate and deploy Genesis Engine
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: Deploy and progressively shift production traffic
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: genesis-engine-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - uses: azure/setup-bicep@v2
+      - run: bicep build infra/main.bicep
+      - name: Build application image
+        run: docker build --tag genesis-engine:${{ github.sha }} .
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_production
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/setup-azd@v2
+      - name: Configure deployment environment
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_ENV_NAME: production
+          AZURE_LOCATION: eastus2
+          AZURE_POSTGRES_LOCATION: ${{ vars.AZURE_POSTGRES_LOCATION || 'centralus' }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_CONTAINER_APPS_ENVIRONMENT_NAME: ${{ vars.AZURE_CONTAINER_APPS_ENVIRONMENT_NAME }}
+          AZURE_CONTAINER_REGISTRY_NAME: ${{ vars.AZURE_CONTAINER_REGISTRY_NAME }}
+          AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
+          AZURE_MANAGED_IDENTITY_NAME: ${{ vars.AZURE_MANAGED_IDENTITY_NAME }}
+          AZURE_LOG_ANALYTICS_WORKSPACE_NAME: ${{ vars.AZURE_LOG_ANALYTICS_WORKSPACE_NAME }}
+          AZURE_FOUNDRY_RESOURCE_GROUP: ${{ vars.AZURE_FOUNDRY_RESOURCE_GROUP }}
+          AZURE_FOUNDRY_ACCOUNT_NAME: ${{ vars.AZURE_FOUNDRY_ACCOUNT_NAME }}
+          AZURE_FOUNDRY_ROLE_ASSIGNMENT_NAME: ${{ vars.AZURE_FOUNDRY_ROLE_ASSIGNMENT_NAME }}
+          AZURE_ACR_PULL_ROLE_ASSIGNMENT_NAME: ${{ vars.AZURE_ACR_PULL_ROLE_ASSIGNMENT_NAME }}
+          AZURE_KEY_VAULT_ROLE_ASSIGNMENT_NAME: ${{ vars.AZURE_KEY_VAULT_ROLE_ASSIGNMENT_NAME }}
+          AZURE_CONTAINER_APP_NAME: genesis-engine
+          GENESIS_LLM_PROVIDER: ${{ vars.GENESIS_LLM_PROVIDER }}
+          GENESIS_LLM_MODEL: ${{ vars.GENESIS_LLM_MODEL }}
+          GENESIS_LLM_AUTH_MODE: ${{ vars.GENESIS_LLM_AUTH_MODE || 'managed_identity' }}
+          GENESIS_PRESERVE_LEGACY_LLM_SECRET: "true"
+          GENESIS_LEGACY_LLM_SECRET_NAME: genesis-llm-api-key
+          GENESIS_LLM_API_KEY: ${{ secrets.GENESIS_LLM_API_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_TOKEN_SCOPE: ${{ vars.AZURE_OPENAI_TOKEN_SCOPE || 'https://ai.azure.com/.default' }}
+          POSTGRES_ADMIN_LOGIN: ${{ vars.POSTGRES_ADMIN_LOGIN }}
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+          GENESIS_API_KEYS: ${{ secrets.GENESIS_API_KEYS }}
+          GENESIS_SECRET_KEY: ${{ secrets.GENESIS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          azd auth login --client-id "$AZURE_CLIENT_ID" --federated-credential-provider github --tenant-id "$AZURE_TENANT_ID"
+          azd env new "$AZURE_ENV_NAME" --no-prompt || azd env select "$AZURE_ENV_NAME"
+          existing_image="$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_APP_NAME" --query properties.template.containers[0].image --output tsv)"
+          production_revision="$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_APP_NAME" --query properties.latestReadyRevisionName --output tsv)"
+          test -n "$existing_image"
+          test -n "$production_revision"
+          azd env set AZURE_EXISTING_CONTAINER_IMAGE "$existing_image"
+          azd env set AZURE_PRODUCTION_REVISION_NAME "$production_revision"
+          for name in AZURE_LOCATION AZURE_POSTGRES_LOCATION AZURE_RESOURCE_GROUP AZURE_CONTAINER_APPS_ENVIRONMENT_NAME AZURE_CONTAINER_REGISTRY_NAME AZURE_KEY_VAULT_NAME AZURE_MANAGED_IDENTITY_NAME AZURE_LOG_ANALYTICS_WORKSPACE_NAME AZURE_FOUNDRY_RESOURCE_GROUP AZURE_FOUNDRY_ACCOUNT_NAME AZURE_FOUNDRY_ROLE_ASSIGNMENT_NAME AZURE_ACR_PULL_ROLE_ASSIGNMENT_NAME AZURE_KEY_VAULT_ROLE_ASSIGNMENT_NAME GENESIS_LLM_PROVIDER GENESIS_LLM_MODEL GENESIS_LLM_AUTH_MODE GENESIS_PRESERVE_LEGACY_LLM_SECRET GENESIS_LEGACY_LLM_SECRET_NAME AZURE_OPENAI_ENDPOINT AZURE_OPENAI_TOKEN_SCOPE POSTGRES_ADMIN_LOGIN; do
+            azd env set "$name" "${!name}"
+          done
+          for name in POSTGRES_ADMIN_PASSWORD GENESIS_API_KEYS GENESIS_SECRET_KEY; do
+            azd env set "$name" "${!name}"
+          done
+          if [ "$GENESIS_LLM_AUTH_MODE" = "api_key" ]; then
+            test -n "$GENESIS_LLM_API_KEY"
+            azd env set GENESIS_LLM_API_KEY "$GENESIS_LLM_API_KEY"
+          else
+            azd env set GENESIS_LLM_API_KEY ""
+          fi
+      - name: Provision infrastructure
+        run: azd provision --no-prompt
+      - name: Verify managed-identity Foundry access
+        shell: bash
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_MANAGED_IDENTITY_NAME: ${{ vars.AZURE_MANAGED_IDENTITY_NAME }}
+          AZURE_FOUNDRY_RESOURCE_GROUP: ${{ vars.AZURE_FOUNDRY_RESOURCE_GROUP }}
+          AZURE_FOUNDRY_ACCOUNT_NAME: ${{ vars.AZURE_FOUNDRY_ACCOUNT_NAME }}
+        run: |
+          set -euo pipefail
+          principal_id="$(az identity show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_MANAGED_IDENTITY_NAME" --query principalId --output tsv)"
+          foundry_id="$(az cognitiveservices account show --resource-group "$AZURE_FOUNDRY_RESOURCE_GROUP" --name "$AZURE_FOUNDRY_ACCOUNT_NAME" --query id --output tsv)"
+          for attempt in {1..18}; do
+            assignment_count="$(az role assignment list --assignee-object-id "$principal_id" --scope "$foundry_id" --role "Cognitive Services OpenAI User" --query 'length(@)' --output tsv)"
+            if [ "$assignment_count" -gt 0 ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Foundry inference role did not propagate within three minutes." >&2
+          exit 1
+      - name: Verify managed-identity ACR access
+        shell: bash
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_CONTAINER_REGISTRY_NAME: ${{ vars.AZURE_CONTAINER_REGISTRY_NAME }}
+          AZURE_MANAGED_IDENTITY_NAME: ${{ vars.AZURE_MANAGED_IDENTITY_NAME }}
+        run: |
+          set -euo pipefail
+          principal_id="$(az identity show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_MANAGED_IDENTITY_NAME" --query principalId --output tsv)"
+          registry_id="$(az acr show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_REGISTRY_NAME" --query id --output tsv)"
+          for attempt in {1..18}; do
+            assignment_count="$(az role assignment list --assignee-object-id "$principal_id" --scope "$registry_id" --role AcrPull --query 'length(@)' --output tsv)"
+            if [ "$assignment_count" -gt 0 ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "AcrPull role assignment did not propagate within three minutes." >&2
+          exit 1
+      - name: Deploy, verify, and progressively shift traffic
+        shell: bash
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_CONTAINER_APP_NAME: genesis-engine
+          GENESIS_SMOKE_API_KEY: ${{ secrets.GENESIS_SMOKE_API_KEY }}
+        run: |
+          set -euo pipefail
+          production_revision="$(azd env get-value AZURE_PRODUCTION_REVISION_NAME)"
+          rollback() {
+            echo "Restoring 100% traffic to $production_revision" >&2
+            az containerapp ingress traffic set \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_CONTAINER_APP_NAME" \
+              --revision-weight "$production_revision=100" >/dev/null
+          }
+          trap rollback ERR
+
+          azd deploy api --no-prompt
+          candidate_revision="$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_APP_NAME" --query properties.latestRevisionName --output tsv)"
+          test -n "$candidate_revision"
+          test "$candidate_revision" != "$production_revision"
+
+          az containerapp ingress traffic set \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINER_APP_NAME" \
+            --revision-weight "$production_revision=100" "$candidate_revision=0" >/dev/null
+
+          candidate_fqdn="$(az containerapp revision show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_APP_NAME" --revision "$candidate_revision" --query properties.fqdn --output tsv)"
+          test -n "$candidate_fqdn"
+          candidate_url="https://$candidate_fqdn"
+          curl --fail --retry 12 --retry-all-errors --retry-delay 10 "$candidate_url/health"
+          curl --fail --retry 12 --retry-all-errors --retry-delay 10 "$candidate_url/ready"
+          curl --fail --retry 3 --retry-all-errors --retry-delay 5 \
+            --header "X-API-Key: $GENESIS_SMOKE_API_KEY" "$candidate_url/v1/session"
+
+          live_url="$(azd env get-value API_URL)"
+          for candidate_weight in 10 50 100; do
+            production_weight=$((100 - candidate_weight))
+            az containerapp ingress traffic set \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_CONTAINER_APP_NAME" \
+              --revision-weight "$production_revision=$production_weight" "$candidate_revision=$candidate_weight" >/dev/null
+            sleep 30
+            curl --fail --retry 6 --retry-all-errors --retry-delay 10 "$candidate_url/health"
+            curl --fail --retry 6 --retry-all-errors --retry-delay 10 "$candidate_url/ready"
+            for _ in $(seq 1 20); do
+              curl --fail --silent --show-error "$live_url/health" >/dev/null
+            done
+            if [ "$candidate_weight" -eq 100 ]; then
+              curl --fail --retry 6 --retry-all-errors --retry-delay 10 "$live_url/ready"
+              curl --fail --retry 3 --retry-all-errors --retry-delay 5 \
+                --header "X-API-Key: $GENESIS_SMOKE_API_KEY" "$live_url/v1/session"
+            fi
+          done
+
+          trap - ERR
+
+          candidate_image="$(az containerapp revision show \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINER_APP_NAME" \
+            --revision "$candidate_revision" \
+            --query properties.template.containers[0].image \
+            --output tsv)"
+          test -n "$candidate_image"
+
+          while IFS= read -r obsolete_revision; do
+            if [ -n "$obsolete_revision" ]; then
+              az containerapp revision deactivate \
+                --resource-group "$AZURE_RESOURCE_GROUP" \
+                --name "$AZURE_CONTAINER_APP_NAME" \
+                --revision "$obsolete_revision" >/dev/null
+            fi
+          done < <(
+            az containerapp revision list \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_CONTAINER_APP_NAME" \
+              --query "[?properties.active && name != '$candidate_revision'].name" \
+              --output tsv
+          )
+
+          azd env set AZURE_EXISTING_CONTAINER_IMAGE "$candidate_image"
+          azd env set SERVICE_API_IMAGE_NAME "$candidate_image"
+          azd env set AZURE_PRODUCTION_REVISION_NAME "$candidate_revision"
+          azd env set GENESIS_PRESERVE_LEGACY_LLM_SECRET false
+          if [ "$(azd env get-value GENESIS_LLM_AUTH_MODE)" != "api_key" ]; then
+            azd env unset GENESIS_LLM_API_KEY --force
+          fi
+
+          if az containerapp secret list \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINER_APP_NAME" \
+            --query "[?name == 'llm-key'] | length(@)" \
+            --output tsv | grep -qx 1; then
+            az containerapp secret remove \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_CONTAINER_APP_NAME" \
+              --secret-names llm-key >/dev/null
+          fi
+
+          azd provision --no-prompt
+
+          test "$(az containerapp ingress traffic show \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINER_APP_NAME" \
+            --query "[?revisionName == '$candidate_revision'].weight | [0]" \
+            --output tsv)" = "100"
+          test "$(az containerapp secret list \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_CONTAINER_APP_NAME" \
+            --query "[?name == 'llm-key'] | length(@)" \
+            --output tsv)" = "0"

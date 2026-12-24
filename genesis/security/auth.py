@@ -130,6 +130,13 @@ async def _principal_dep(
     return authenticate(x_api_key)
 
 
+async def get_principal(
+    x_api_key: Optional[str] = Header(default=None, alias=API_KEY_HEADER),
+) -> Principal:
+    """Public authentication dependency for endpoints that inspect identity."""
+    return authenticate(x_api_key)
+
+
 def require_user(principal: Principal = Depends(_principal_dep)) -> Principal:
     """FastAPI dependency: require a valid principal (any role)."""
     return principal

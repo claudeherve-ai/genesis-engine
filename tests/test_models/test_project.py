@@ -14,17 +14,19 @@ class TestProjectStatus:
     def test_enum_values(self):
         assert ProjectStatus.ACTIVE.value == "active"
         assert ProjectStatus.BUILDING.value == "building"
+        assert ProjectStatus.READY.value == "ready"
         assert ProjectStatus.DEPLOYED.value == "deployed"
         assert ProjectStatus.FAILED.value == "failed"
 
     def test_enum_membership(self):
-        assert len(ProjectStatus) == 4
+        assert len(ProjectStatus) == 5
         values = {s.value for s in ProjectStatus}
-        assert values == {"active", "building", "deployed", "failed"}
+        assert values == {"active", "building", "ready", "deployed", "failed"}
 
     def test_enum_from_string(self):
         assert ProjectStatus("active") == ProjectStatus.ACTIVE
         assert ProjectStatus("building") == ProjectStatus.BUILDING
+        assert ProjectStatus("ready") == ProjectStatus.READY
         assert ProjectStatus("deployed") == ProjectStatus.DEPLOYED
         assert ProjectStatus("failed") == ProjectStatus.FAILED
 

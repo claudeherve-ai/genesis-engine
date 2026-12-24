@@ -215,7 +215,8 @@ docker run --rm -p 8000:8000 genesis-engine
 
 <span class="cm"># with real LLM + secrets (optional)</span>
 docker run --rm -p 8000:8000 \
-  -e AZURE_OPENAI_API_KEY=<span class="s">&lt;your-key&gt;</span> \
+  -e GENESIS_LLM_PROVIDER=<span class="s">anthropic</span> \
+  -e GENESIS_LLM_API_KEY=<span class="s">&lt;your-key&gt;</span> \
   -e GENESIS_SECRET_KEY=<span class="s">&lt;fernet-key&gt;</span> \
   genesis-engine</button></div>
       <div class="note">No <code>Dockerfile</code> yet? Genesis ships one. If you cloned a minimal copy, the <b>Deploy this system</b> modal generates a ready-to-use Dockerfile + steps for your build.</div>
@@ -232,7 +233,8 @@ docker run --rm -p 8000:8000 \
       GENESIS_PORT: <span class="s">"8000"</span>
       GENESIS_DB: <span class="s">"sqlite:////data/genesis.db"</span>
       <span class="cm"># GENESIS_API_KEYS: "admin:supersecret,user:devkey"</span>
-      <span class="cm"># AZURE_OPENAI_API_KEY: "&lt;key&gt;"</span>
+      <span class="cm"># GENESIS_LLM_PROVIDER: "anthropic"</span>
+      <span class="cm"># GENESIS_LLM_API_KEY: "&lt;key&gt;"</span>
     volumes: [<span class="s">"./data:/data"</span>]
     restart: unless-stopped</button></div>
       <div class="code"><button class="copy" onclick="cp(this)">docker compose up -d
@@ -241,25 +243,32 @@ docker compose logs -f genesis</button></div>
 
     <section class="doc" id="azure">
       <h2><span class="ic">☁️</span> Deploy to Azure Container Apps</h2>
-      <p class="sub">Production-grade serverless containers with scale-to-zero.</p>
+      <p class="sub">Production deployment uses a user-assigned managed identity, so the application stores no model API key.</p>
       <div class="code"><button class="copy" onclick="cp(this)"><span class="cm"># 1. push image to Azure Container Registry</span>
 az acr build -r <span class="s">&lt;registry&gt;</span> -t genesis-engine:latest .
 
-<span class="cm"># 2. create the Container App</span>
+<span class="cm"># 2. create the Container App with a user-assigned identity</span>
 az containerapp up \
   --name genesis-engine \
   --resource-group <span class="s">&lt;rg&gt;</span> \
   --image <span class="s">&lt;registry&gt;</span>.azurecr.io/genesis-engine:latest \
   --target-port 8000 --ingress external \
-  --env-vars GENESIS_PORT=8000
+  --user-assigned <span class="s">&lt;identity-resource-id&gt;</span> \
+  --env-vars GENESIS_PORT=8000 \
+             GENESIS_LLM_PROVIDER=azure_openai \
+             GENESIS_LLM_MODEL=gpt-6.3-astra \
+             GENESIS_LLM_AUTH_MODE=managed_identity \
+             AZURE_CLIENT_ID=<span class="s">&lt;identity-client-id&gt;</span> \
+             AZURE_OPENAI_ENDPOINT=<span class="s">&lt;foundry-endpoint&gt;</span>/openai/v1/ \
+             AZURE_OPENAI_TOKEN_SCOPE=https://ai.azure.com/.default
 
-<span class="cm"># 3. set secrets securely (recommended)</span>
-az containerapp secret set -n genesis-engine -g <span class="s">&lt;rg&gt;</span> \
-  --secrets openai-key=<span class="s">&lt;key&gt;</span> fernet=<span class="s">&lt;fernet&gt;</span>
-az containerapp update -n genesis-engine -g <span class="s">&lt;rg&gt;</span> \
-  --set-env-vars AZURE_OPENAI_API_KEY=secretref:openai-key \
-                 GENESIS_SECRET_KEY=secretref:fernet</button></div>
-      <div class="note warn"><b>Never bake secrets into the image.</b> Use Container App secrets or Azure Key Vault references, and store API keys with <code>GENESIS_API_KEYS</code> to lock down the endpoint.</div>
+<span class="cm"># 3. grant least-privilege inference access</span>
+az role assignment create \
+  --assignee-object-id <span class="s">&lt;identity-principal-id&gt;</span> \
+  --assignee-principal-type ServicePrincipal \
+  --role <span class="s">"Cognitive Services OpenAI User"</span> \
+  --scope <span class="s">&lt;foundry-account-resource-id&gt;</span></button></div>
+      <div class="note warn"><b>Do not configure a model key in production.</b> Keep application access secrets in Key Vault, but authenticate Foundry inference through managed identity and narrowly scoped Azure RBAC.</div>
     </section>
 
     <section class="doc" id="k8s">
@@ -288,7 +297,8 @@ az containerapp update -n genesis-engine -g <span class="s">&lt;rg&gt;</span> \
   ports: [{ port: 80, targetPort: 8000 }]
   type: LoadBalancer</button></div>
       <div class="code"><button class="copy" onclick="cp(this)">kubectl create secret generic genesis-secrets \
-  --from-literal=AZURE_OPENAI_API_KEY=<span class="s">&lt;key&gt;</span> \
+  --from-literal=GENESIS_LLM_PROVIDER=<span class="s">anthropic</span> \
+  --from-literal=GENESIS_LLM_API_KEY=<span class="s">&lt;key&gt;</span> \
   --from-literal=GENESIS_SECRET_KEY=<span class="s">&lt;fernet&gt;</span>
 kubectl apply -f genesis.yaml</button></div>
     </section>
@@ -317,14 +327,20 @@ curl http://localhost:8000/v1/tools</button></div>
 
     <section class="doc" id="env">
       <h2><span class="ic">🔧</span> Environment variables</h2>
-      <p class="sub">Everything is optional. Genesis runs fully offline with none of these set.</p>
+      <p class="sub">Development runs offline with none set. Production fails closed unless durable storage, auth, encryption, CORS, and an LLM provider are configured.</p>
       <table>
         <tr><th>Variable</th><th>Purpose</th><th>Default</th></tr>
         <tr><td><code>GENESIS_PORT</code></td><td>HTTP port for server + UI</td><td><code>8000</code></td></tr>
         <tr><td><code>GENESIS_HOST</code></td><td>Bind address</td><td><code>0.0.0.0</code></td></tr>
         <tr><td><code>GENESIS_DB</code></td><td>Database URL (SQLite)</td><td><code>sqlite:///genesis.db</code></td></tr>
-        <tr><td><code>AZURE_OPENAI_API_KEY</code></td><td>Enables real LLM generation</td><td><i>unset → offline</i></td></tr>
-        <tr><td><code>GENESIS_API_KEYS</code></td><td>Enable auth: <code>admin:KEY,user:KEY</code></td><td><i>unset → open</i></td></tr>
+        <tr><td><code>GENESIS_LLM_PROVIDER</code></td><td><code>azure_openai</code> or <code>anthropic</code></td><td><code>auto</code></td></tr>
+        <tr><td><code>GENESIS_LLM_MODEL</code></td><td>Provider deployment/model name</td><td><i>provider default</i></td></tr>
+        <tr><td><code>GENESIS_LLM_AUTH_MODE</code></td><td><code>managed_identity</code>, <code>default_credential</code>, or <code>api_key</code></td><td><code>auto</code></td></tr>
+        <tr><td><code>GENESIS_LLM_API_KEY</code></td><td>Only used in explicit <code>api_key</code> mode</td><td><i>unset</i></td></tr>
+        <tr><td><code>AZURE_OPENAI_ENDPOINT</code></td><td>Foundry endpoint ending in <code>/openai/v1/</code></td><td><i>unset</i></td></tr>
+        <tr><td><code>AZURE_OPENAI_TOKEN_SCOPE</code></td><td>Microsoft Entra token audience</td><td><code>https://ai.azure.com/.default</code></td></tr>
+        <tr><td><code>AZURE_CLIENT_ID</code></td><td>User-assigned managed identity client ID</td><td><i>unset</i></td></tr>
+        <tr><td><code>GENESIS_API_KEYS</code></td><td>Enable auth: <code>KEY:admin,KEY:user</code></td><td><i>unset → open</i></td></tr>
         <tr><td><code>GENESIS_SECRET_KEY</code></td><td>Fernet key to encrypt deploy secrets at rest</td><td><i>unset → no-op</i></td></tr>
         <tr><td><code>GENESIS_RATE_LIMIT</code></td><td>Requests/min per key/IP (<code>0</code> disables)</td><td>lenient</td></tr>
         <tr><td><code>TAVILY_API_KEY</code></td><td>Real web search (falls back to DuckDuckGo)</td><td><i>unset → DDG</i></td></tr>
@@ -338,7 +354,7 @@ curl http://localhost:8000/v1/tools</button></div>
       <h3>Lock down the endpoint</h3>
       <p>Set <code>GENESIS_API_KEYS</code> to require an <code>X-API-Key</code> header. Roles are <code>admin</code> (full access incl. approve/rollback) and <code>user</code> (build/read).</p>
       <div class="code"><button class="copy" onclick="cp(this)"><span class="cm"># enable auth with two keys</span>
-export GENESIS_API_KEYS=<span class="s">"admin:s3cr3t-admin,user:dev-key"</span>
+export GENESIS_API_KEYS=<span class="s">"s3cr3t-admin:admin,dev-key:user"</span>
 
 <span class="cm"># call with a key</span>
 curl -H <span class="s">"X-API-Key: dev-key"</span> -X POST http://localhost:8000/v1/generate \
@@ -352,8 +368,8 @@ curl -H <span class="s">"X-API-Key: dev-key"</span> -X POST http://localhost:800
 
     <section class="doc" id="offline">
       <h2><span class="ic">🛜</span> Offline mode</h2>
-      <p>With no <code>AZURE_OPENAI_API_KEY</code>, Genesis runs in a safe offline mode: the deploy stage performs a <b>dry-run</b> (health-checks pass, no external calls), web search falls back to DuckDuckGo, embeddings use a deterministic TF-IDF fallback, and the full test suite passes. This makes it perfect for demos, CI, and air-gapped evaluation.</p>
-      <div class="note warn">Offline builds won't produce real LLM-authored prompts. Add <code>AZURE_OPENAI_API_KEY</code> for production-quality generation and a real deploy target for live endpoints.</div>
+      <p>With no configured LLM provider, Genesis runs in a safe offline development mode: the deploy stage performs a <b>dry-run</b> (health-checks pass, no external calls), web search falls back to DuckDuckGo, embeddings use a deterministic TF-IDF fallback, and the full test suite passes. This makes it useful for demos, CI, and air-gapped evaluation.</p>
+      <div class="note warn">Offline builds won't produce real LLM-authored prompts. Configure Azure OpenAI or Anthropic for production-quality generation and a real deploy target for live endpoints.</div>
     </section>
 
     <section class="doc" id="api">
@@ -376,7 +392,7 @@ curl -H <span class="s">"X-API-Key: dev-key"</span> -X POST http://localhost:800
     <section class="doc" id="troubleshoot">
       <h2><span class="ic">🩺</span> Troubleshooting</h2>
       <h3>The build fails immediately</h3>
-      <p>Offline you'll get dry-run deploys, not failures. If a build fails, check the server logs and confirm <code>AZURE_OPENAI_API_KEY</code> is valid when generation is expected.</p>
+      <p>Offline you'll get dry-run deploys, not failures. If a build fails, check the server logs and confirm the selected provider, model, endpoint (for Azure OpenAI), and API key are valid.</p>
       <h3>403 / 401 responses</h3>
       <p>Auth is enabled via <code>GENESIS_API_KEYS</code>. Pass <code>X-API-Key</code>; admin-only routes (approve, rollback) need the admin key.</p>
       <h3>429 Too Many Requests</h3>

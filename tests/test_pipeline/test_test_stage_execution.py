@@ -100,6 +100,8 @@ async def test_execution_failure_emits_structured_failure():
     failure = results.failures[0]
     assert failure.scenario == "price"
     assert failure.metric == "precision"
+    assert "required phrases=['$20', 'per month']" in failure.expected
+    assert results.transcripts[0]["outputs_expected"] == ["$20", "per month"]
 
 
 @pytest.mark.asyncio

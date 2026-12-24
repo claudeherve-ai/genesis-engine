@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+from copy import deepcopy
 from typing import Any, List, Optional
 
 from genesis.llm.provider import LLMProvider
@@ -25,11 +26,29 @@ from genesis.models.agent import (
 )
 from genesis.tools.catalog import (
     ToolValidationReport,
+    get_tool,
     list_tools,
     validate_agent_tools,
 )
 
 logger = logging.getLogger(__name__)
+
+COORDINATION_GUARDRAILS = """MANDATORY COORDINATION INVARIANTS — these rules override
+any conflicting instructions below:
+- External ingress initializes routing_hops to 0. Every internal handoff must
+  preserve the received value and emit routing_hops + 1; never reset or
+  hard-code a hop number. When the next hop would exceed max_routing_hops,
+  return a terminal loop_limit_exceeded outcome instead of routing again.
+- Any approval must bind approval_id, artifact_id, version_id, and content_hash
+  to one immutable artifact version. Approval outputs and delivery inputs must
+  carry all four values unchanged; delivery must fail closed on a mismatch.
+- Tool calls must use the authoritative catalog schema exactly. Never accept a
+  raw URL, arbitrary destination, credential, or broader operation than the
+  schema permits. Policy and destination identifiers are resolved server-side.
+- For a credible P1 incident, produce a concise evidence-grounded initial
+  customer update draft immediately while keeping publication and delivery
+  blocked until the required immutable approval binding is present.
+"""
 
 BUILD_SYSTEM_PROMPT = """You are a prompt engineer and tool designer for multi-agent
 systems. Given an agent architecture specification, generate fully specified
@@ -81,6 +100,36 @@ Guidelines:
 - Tools should have realistic schemas with proper JSON Schema definitions
 - Skills should cover specific procedural knowledge the agent needs
 - coordination_rules should match the architecture's topology and escalation paths
+- Define a machine-enforceable JSON handoff envelope and outcome-specific
+  payload fields in each system prompt or skill, including required, nullable,
+  and enumerated fields
+- Keep external ingress separate from internal handoffs: the front-door agent
+  must accept the user's ordinary natural-language request and normalize it into
+  the internal envelope. It must not reject first-turn user input merely because
+  internal correlation, idempotency, or message-type fields are absent
+- Apply strict schema rejection to agent-to-agent envelopes, not raw user input.
+  Human-facing agents must likewise normalize free-form and partial replies
+  before resuming strict internal processing
+- Define deterministic malformed-input handling, correlation identifiers,
+  retry/idempotency behavior, and a safe fallback recipient
+- Every entity later referenced by identifier (for example an escalation,
+  correction, claim, approval, or task) must receive a stable unique ID when it
+  is first created; downstream agents must consume the same ID
+- routing_hops is data, not a stage constant: initialize it only at external
+  ingress, then preserve and increment the received value on every handoff.
+  Never reset it during correction or review loops
+- Approval and delivery contracts must carry approval_id, artifact_id,
+  version_id, and content_hash so a send action is bound to the exact immutable
+  version that was reviewed
+- Define explicit terminal outcomes and ensure the routed recipient has a
+  matching input contract for recording completion without re-entering the
+  workflow
+- Assign required status, severity, and priority enums to every routable item;
+  routing must never depend on an optional or undefined classification
+- For correction loops, distinguish editorial corrections from planning or
+  factual corrections and route each to the appropriate agent
+- When a human participant is modeled, define how free-form, partial, declined,
+  or uncorrelated responses are normalized before automated processing resumes
 - config_yaml should be a valid YAML string for the target platform
 - The "agents" array MUST contain exactly one entry per agent in the architecture"""
 
@@ -88,15 +137,23 @@ STRICTER_RETRY_PROMPT = """You are a prompt engineer and tool designer for multi
 systems. Given an agent architecture specification, generate fully specified
 agent definitions ready for deployment.
 
-You MUST output ONLY valid JSON — a JSON array. Do not wrap in markdown code
-fences. Do not include explanatory text. Output exactly a JSON array of objects
-with keys: name, role, system_prompt, tools, skills, coordination_rules, config_yaml.
+You MUST output ONLY valid JSON — one object whose only top-level key is
+"agents". The value of "agents" MUST be an array. Do not wrap the object in
+markdown code fences and do not include explanatory text. Each array item must
+contain: name, role, system_prompt, tools, skills, coordination_rules, config_yaml.
+
+Required top-level shape:
+{"agents": [{...agent definition...}]}
 
 Guidelines:
 - System prompts should be detailed (2-4 paragraphs)
 - Tools should have realistic JSON Schema definitions
 - Skills should cover specific procedural knowledge
 - coordination_rules should include handoff_format, shared_context, escalation_path
+- Include explicit JSON handoff schemas, invalid-input handling, safe fallbacks,
+  natural-language ingress normalization, stable entity IDs, terminal outcomes,
+  total priority/routing rules, correction routing, and human-response
+  normalization where applicable
 - config_yaml should be a valid YAML string for agentsystem-compatible format"""
 
 MAX_RETRIES = 3
@@ -196,6 +253,9 @@ class BuildStage:
                         report.hallucinated,
                     )
 
+                agents = self._hydrate_catalog_tools(agents)
+                self._apply_coordination_guardrails(agents)
+
                 logger.info(
                     "BUILD stage complete — generated %d agents (%d tools validated): %s",
                     len(agents),
@@ -211,6 +271,15 @@ class BuildStage:
                     MAX_RETRIES,
                     e,
                 )
+                if attempt < MAX_RETRIES:
+                    user_prompt = (
+                        base_prompt
+                        + "\n\n"
+                        + "=" * 40
+                        + "\nCORRECTION REQUIRED\n"
+                        + f"The previous response was rejected: {e}\n"
+                        + 'Return one JSON object with an "agents" array and no other text.'
+                    )
 
         raise ValueError(
             f"BUILD stage failed after {MAX_RETRIES} retries. "
@@ -228,6 +297,38 @@ class BuildStage:
             if bad:
                 agent.tools = [t for t in agent.tools if t.name not in bad]
         return agents
+
+    @staticmethod
+    def _hydrate_catalog_tools(
+        agents: List[AgentDefinition],
+    ) -> List[AgentDefinition]:
+        """Replace model-authored tool metadata with trusted catalog contracts."""
+        for agent in agents:
+            hydrated: list[ToolConfig] = []
+            for generated in agent.tools:
+                catalog = get_tool(generated.name)
+                if catalog is None:
+                    continue
+                hydrated.append(
+                    ToolConfig(
+                        name=catalog.name,
+                        description=catalog.description,
+                        schema=deepcopy(catalog.json_schema),
+                        endpoint=catalog.endpoint,
+                        auth_required=catalog.auth_required,
+                    )
+                )
+            agent.tools = hydrated
+        return agents
+
+    @staticmethod
+    def _apply_coordination_guardrails(
+        agents: List[AgentDefinition],
+    ) -> None:
+        for agent in agents:
+            agent.system_prompt = (
+                f"{COORDINATION_GUARDRAILS}\n\n{agent.system_prompt}"
+            )
 
     # ------------------------------------------------------------------
     # Private helpers
@@ -275,7 +376,10 @@ class BuildStage:
         lines.append("=" * 40)
         lines.append("REAL TOOL CATALOG — use ONLY these tool names (anything else is rejected):")
         for tool in list_tools():
-            lines.append(f"  - {tool.name}: {tool.description}")
+            lines.append(
+                f"  - {tool.name}: {tool.description}; "
+                f"schema={json.dumps(tool.json_schema, sort_keys=True)}"
+            )
         lines.append("=" * 40)
 
         # Include tool research (MCP + web grounding)

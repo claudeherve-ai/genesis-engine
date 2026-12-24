@@ -1,796 +1,1287 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Genesis Engine — AI that builds AI</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Genesis Engine — Agent Foundry</title>
+<meta name="color-scheme" content="dark light" />
 <style>
-  :root {
-    --bg: #070912;
-    --bg-2: #0b0f1f;
-    --panel: rgba(20, 26, 46, 0.72);
-    --panel-solid: #121829;
-    --border: rgba(120, 140, 200, 0.16);
-    --border-bright: rgba(120, 160, 255, 0.4);
-    --text: #e8ecf8;
-    --text-dim: #9aa6c8;
-    --text-faint: #5d6788;
-    --violet: #8b5cf6;
-    --indigo: #6366f1;
-    --cyan: #22d3ee;
-    --teal: #2dd4bf;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --rose: #fb7185;
-    --glow-v: rgba(139, 92, 246, 0.45);
-    --glow-c: rgba(34, 211, 238, 0.35);
-    --radius: 16px;
-    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  :root{
+    --ink:#16130f; --ink-1:#1c1811; --ink-2:#241f16; --ink-3:#2d2718; --ink-line:#3c3423;
+    --paper:#f2e9d3; --paper-1:#e9dcbc; --paper-2:#ddcda1; --paper-line:#c3ad7c;
+    --text-on-ink:#f2ead6; --text-on-ink-dim:#a89a76;
+    --text-on-paper:#1b170f; --text-on-paper-dim:#5b5237;
+    --orange:#ff5a1f; --orange-2:#d94a12; --orange-soft:rgba(255,90,31,.16);
+    --green:#b6ff2e; --green-2:#86c916; --green-deep:#4a6b0a; --green-soft:rgba(182,255,46,.14);
+    --red:#ff5252; --red-deep:#9c2b2b; --red-soft:rgba(255,82,82,.14);
+    --radius:2px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --dur:180ms;
+  }
+  @media (prefers-reduced-motion: reduce){ :root{ --dur:0ms; } * { animation-duration:0.001ms !important; transition-duration:0.001ms !important; scroll-behavior:auto !important; } }
+  *,*::before,*::after{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0; background:var(--ink); color:var(--text-on-ink); font-family:var(--sans);
+    font-size:15px; line-height:1.5;
+    background-image:
+      repeating-linear-gradient(135deg, rgba(255,255,255,.015) 0 2px, transparent 2px 6px);
+  }
+  h1,h2,h3,h4{ font-family:var(--sans); text-transform:uppercase; letter-spacing:.06em; margin:0 0 .5em; font-weight:800; }
+  p{ margin:0 0 .75em; }
+  a{ color:var(--orange); }
+  a:hover{ color:var(--green); }
+  code, .mono{ font-family:var(--mono); }
+  button, input, select, textarea{ font-family:inherit; font-size:inherit; color:inherit; }
+  button{ cursor:pointer; }
+  ::selection{ background:var(--orange); color:var(--ink); }
+
+  .skip-link{
+    position:absolute; left:-9999px; top:0; z-index:1000; background:var(--orange); color:var(--ink);
+    padding:.6em 1em; font-weight:700; text-transform:uppercase; letter-spacing:.05em;
+  }
+  .skip-link:focus{ left:8px; top:8px; }
+
+  :focus-visible{ outline:3px solid var(--orange); outline-offset:2px; border-radius:1px; }
+  button:focus-visible, a:focus-visible{ outline:3px solid var(--orange); outline-offset:2px; }
+
+  /* ---------- Layout shell ---------- */
+  .app{ display:flex; min-height:100vh; }
+  .rail{
+    width:300px; flex:0 0 300px; background:var(--ink-1); border-right:2px solid var(--ink-line);
+    display:flex; flex-direction:column; position:sticky; top:0; height:100vh; z-index:40;
+  }
+  .rail-head{ padding:16px; border-bottom:2px solid var(--ink-line); display:flex; flex-direction:column; gap:10px; }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand-mark{
+    width:34px; height:34px; background:var(--orange); color:var(--ink); font-weight:900;
+    display:flex; align-items:center; justify-content:center; font-size:16px; flex:0 0 auto;
+    clip-path:polygon(0 0,100% 0,100% 70%,70% 100%,0 100%);
+  }
+  .brand-text{ display:flex; flex-direction:column; line-height:1.1; }
+  .brand-text strong{ font-size:15px; letter-spacing:.08em; text-transform:uppercase; }
+  .brand-text span{ font-size:10px; color:var(--text-on-ink-dim); letter-spacing:.14em; text-transform:uppercase; }
+
+  .rail-close{
+    display:none; align-self:flex-end; background:none; border:1px solid var(--ink-line); color:var(--text-on-ink);
+    padding:6px 10px;
   }
 
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+  .conn-pill{
+    display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border:1px solid var(--ink-line);
+    font-size:11px; text-transform:uppercase; letter-spacing:.08em; font-weight:700; background:var(--ink-2);
+  }
+  .conn-dot{ width:8px; height:8px; border-radius:50%; background:var(--text-on-ink-dim); flex:0 0 auto; }
+  .conn-pill[data-state="online"] .conn-dot{ background:var(--green); box-shadow:0 0 6px var(--green); }
+  .conn-pill[data-state="auth"] .conn-dot{ background:var(--orange); }
+  .conn-pill[data-state="offline"] .conn-dot, .conn-pill[data-state="error"] .conn-dot{ background:var(--red); }
+  .conn-pill[data-state="checking"] .conn-dot{ background:var(--paper-line); }
 
-  html { scroll-behavior: smooth; }
+  .rail-key{ display:flex; flex-direction:column; gap:6px; }
+  .rail-key label{ font-size:10px; text-transform:uppercase; letter-spacing:.1em; color:var(--text-on-ink-dim); font-weight:700; }
+  .key-row{ display:flex; gap:6px; }
+  .key-row input{
+    flex:1; min-width:0; background:var(--ink); border:1px solid var(--ink-line); color:var(--text-on-ink);
+    padding:8px; border-radius:var(--radius);
+  }
+  .btn{
+    border:1px solid var(--ink-line); background:var(--ink-2); color:var(--text-on-ink); padding:8px 12px;
+    border-radius:var(--radius); font-weight:700; text-transform:uppercase; font-size:11px; letter-spacing:.06em;
+    transition:background var(--dur), border-color var(--dur), transform var(--dur);
+    white-space:nowrap;
+  }
+  .btn:hover{ border-color:var(--orange); }
+  .btn:active{ transform:translateY(1px); }
+  .btn[disabled]{ opacity:.45; cursor:not-allowed; }
+  .btn-primary{ background:var(--orange); border-color:var(--orange); color:var(--ink); }
+  .btn-primary:hover{ background:var(--orange-2); border-color:var(--orange-2); }
+  .btn-accent{ background:var(--green); border-color:var(--green); color:var(--ink); }
+  .btn-accent:hover{ background:var(--green-2); }
+  .btn-ghost{ background:transparent; }
+  .btn-danger{ border-color:var(--red); color:var(--red); background:transparent; }
+  .btn-danger:hover{ background:var(--red-soft); }
+  .btn-sm{ padding:5px 9px; font-size:10px; }
+  .btn-block{ width:100%; }
 
-  body {
-    font-family: var(--sans);
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.55;
-    min-height: 100vh;
-    overflow-x: hidden;
-    position: relative;
+  .rail-body{ flex:1; overflow-y:auto; padding:12px; }
+  .rail-section-title{
+    font-size:10px; text-transform:uppercase; letter-spacing:.12em; color:var(--text-on-ink-dim); font-weight:800;
+    margin:14px 0 8px; display:flex; align-items:center; justify-content:space-between;
+  }
+  .project-list, .build-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+  .rail-item{
+    width:100%; text-align:left; background:transparent; border:1px solid transparent; color:var(--text-on-ink);
+    padding:9px 10px; border-radius:var(--radius); display:flex; flex-direction:column; gap:2px;
+  }
+  .rail-item:hover{ background:var(--ink-2); border-color:var(--ink-line); }
+  .rail-item[aria-current="true"]{ background:var(--orange-soft); border-color:var(--orange); }
+  .rail-item .ri-name{ font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rail-item .ri-meta{ font-size:10px; color:var(--text-on-ink-dim); text-transform:uppercase; letter-spacing:.05em; }
+  .rail-empty, .rail-error{ font-size:12px; color:var(--text-on-ink-dim); padding:8px 4px; }
+  .rail-error{ color:var(--red); }
+
+  .badge{
+    display:inline-flex; align-items:center; gap:4px; padding:2px 7px; font-size:10px; font-weight:800;
+    text-transform:uppercase; letter-spacing:.06em; border-radius:1px; border:1px solid currentColor;
+  }
+  .badge-queued, .badge-analyzing, .badge-architecting, .badge-building, .badge-testing, .badge-deploying{
+    color:var(--orange); background:var(--orange-soft);
+  }
+  .badge-completed{ color:var(--green-deep); background:var(--green-soft); border-color:var(--green-2); }
+  .badge-failed{ color:var(--red); background:var(--red-soft); }
+  .badge-awaiting_approval{ color:var(--ink); background:var(--orange); border-color:var(--orange); }
+
+  .scrim{ display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:30; }
+
+  /* ---------- Main column ---------- */
+  .main{ flex:1; min-width:0; display:flex; flex-direction:column; background:var(--paper); color:var(--text-on-paper); }
+  .topbar{
+    display:flex; align-items:center; gap:12px; padding:10px 20px; border-bottom:2px solid var(--paper-line);
+    background:var(--paper-1); position:sticky; top:0; z-index:20;
+  }
+  .rail-toggle{ display:none; background:var(--ink); color:var(--text-on-ink); border:1px solid var(--ink); padding:8px 10px; }
+  .topbar h1{ font-size:14px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-on-paper); }
+  .top-links{ display:flex; gap:8px; align-items:center; }
+  .top-links a{
+    color:var(--text-on-paper); border:1px solid var(--paper-line); padding:7px 11px; text-decoration:none;
+    font-size:11px; text-transform:uppercase; font-weight:700; letter-spacing:.05em; border-radius:var(--radius);
+  }
+  .top-links a:hover{ border-color:var(--orange-2); color:var(--orange-2); }
+
+  .banner{
+    display:none; align-items:center; gap:10px; padding:10px 20px; font-size:13px; font-weight:600;
+    border-bottom:2px solid var(--ink-line);
+  }
+  .banner.show{ display:flex; }
+  .banner-offline{ background:var(--red-deep); color:#fff; }
+  .banner-noauth{ background:var(--orange); color:var(--ink); }
+
+  .content{ flex:1; padding:22px; display:flex; flex-direction:column; gap:22px; max-width:1180px; width:100%; margin:0 auto; }
+
+  .plate{
+    background:var(--paper); border:2px solid var(--ink); border-radius:var(--radius);
+    box-shadow:5px 5px 0 var(--paper-line);
+  }
+  .plate-head{
+    display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px;
+    border-bottom:2px solid var(--ink); background:var(--ink); color:var(--text-on-ink);
+  }
+  .plate-head h2{ margin:0; font-size:13px; color:var(--text-on-ink); }
+  .plate-body{ padding:16px; }
+  .plate-foot{ padding:12px 16px; border-top:1px solid var(--paper-line); display:flex; gap:8px; flex-wrap:wrap; }
+
+  .hazard{
+    height:6px; width:100%;
+    background:repeating-linear-gradient(-45deg, var(--orange) 0 10px, var(--ink) 10px 20px);
   }
 
-  /* ── Aurora background ── */
-  .aurora {
-    position: fixed; inset: 0; z-index: -2; overflow: hidden;
-    background: radial-gradient(1200px 600px at 15% -10%, rgba(99,102,241,0.18), transparent 60%),
-                radial-gradient(1000px 500px at 95% 0%, rgba(34,211,238,0.12), transparent 55%),
-                radial-gradient(900px 700px at 50% 110%, rgba(139,92,246,0.16), transparent 60%),
-                var(--bg);
+  .field{ display:flex; flex-direction:column; gap:5px; margin-bottom:14px; }
+  .field label{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; font-weight:800; color:var(--text-on-paper-dim); }
+  .field textarea, .field input[type=text], .field select{
+    background:#fff; border:2px solid var(--ink); padding:10px; border-radius:var(--radius); color:var(--text-on-paper);
   }
-  .aurora::before {
-    content: ""; position: absolute; inset: -40%;
-    background: conic-gradient(from 0deg, transparent, rgba(139,92,246,0.06), transparent, rgba(34,211,238,0.05), transparent);
-    animation: spin 40s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .grid-overlay {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.4;
-    background-image: linear-gradient(rgba(120,140,200,0.035) 1px, transparent 1px),
-                      linear-gradient(90deg, rgba(120,140,200,0.035) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse 100% 60% at 50% 0%, #000 40%, transparent 100%);
-  }
+  .field textarea{ resize:vertical; min-height:96px; }
+  .hint{ font-size:11px; color:var(--text-on-paper-dim); }
+  .checkline{ display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+  .checkline input{ width:16px; height:16px; }
 
-  /* ── Nav ── */
-  nav {
-    position: sticky; top: 0; z-index: 50;
-    display: flex; align-items: center; gap: 0.4rem;
-    padding: 0.85rem 1.5rem;
-    backdrop-filter: blur(18px);
-    background: rgba(7, 9, 18, 0.7);
-    border-bottom: 1px solid var(--border);
+  .chips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .chip{
+    border:1px solid var(--ink); background:var(--paper-2); padding:6px 10px; font-size:11px; font-weight:700;
+    text-transform:uppercase; letter-spacing:.04em; border-radius:var(--radius);
   }
-  .brand {
-    display: flex; align-items: center; gap: 0.6rem;
-    font-weight: 800; font-size: 1.05rem; letter-spacing: 0.02em;
-    color: var(--text); text-decoration: none; margin-right: auto;
-  }
-  .brand .logo {
-    width: 30px; height: 30px; border-radius: 9px;
-    display: grid; place-items: center; font-size: 1rem;
-    background: linear-gradient(135deg, var(--violet), var(--cyan));
-    box-shadow: 0 0 18px var(--glow-v);
-  }
-  .brand .grad { background: linear-gradient(90deg, #c4b5fd, #67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  nav a.link, nav button.navbtn {
-    font-family: var(--sans); font-size: 0.82rem; font-weight: 600;
-    color: var(--text-dim); text-decoration: none; cursor: pointer;
-    padding: 0.45rem 0.8rem; border-radius: 9px; border: 1px solid transparent;
-    background: none; transition: all 0.18s;
-  }
-  nav a.link:hover, nav button.navbtn:hover { color: var(--text); background: rgba(120,140,200,0.08); }
-  nav .docs-btn {
-    color: #0a0d18; font-weight: 700;
-    background: linear-gradient(135deg, var(--cyan), var(--teal));
-    border: none; box-shadow: 0 0 16px var(--glow-c);
-  }
-  nav .docs-btn:hover { filter: brightness(1.1); color: #0a0d18; }
+  .chip:hover{ background:var(--orange); border-color:var(--orange); color:var(--ink); }
 
-  /* ── Layout ── */
-  main { max-width: 1080px; margin: 0 auto; padding: 0 1.25rem 5rem; }
-
-  /* ── Hero ── */
-  header { text-align: center; padding: 3.5rem 1rem 2rem; }
-  .badge-row { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin-bottom: 1.4rem; }
-  .pill {
-    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em;
-    padding: 0.3rem 0.7rem; border-radius: 999px;
-    border: 1px solid var(--border); color: var(--text-dim);
-    background: rgba(120,140,200,0.05); display: inline-flex; align-items: center; gap: 0.35rem;
+  .stage-track{ display:flex; gap:6px; flex-wrap:wrap; }
+  .stage{
+    flex:1; min-width:110px; border:2px solid var(--ink); padding:10px; background:var(--paper-2);
+    display:flex; flex-direction:column; gap:6px; position:relative; border-radius:var(--radius);
   }
-  .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
-  h1.title {
-    font-size: clamp(2.2rem, 6vw, 3.8rem); font-weight: 800; line-height: 1.05;
-    letter-spacing: -0.02em; margin-bottom: 1rem;
+  .stage .st-label{ font-size:11px; font-weight:800; letter-spacing:.06em; }
+  .stage .st-bar{ height:6px; background:var(--paper-line); border-radius:2px; overflow:hidden; }
+  .stage .st-bar > span{ display:block; height:100%; background:var(--orange); width:0%; transition:width var(--dur); }
+  .stage[data-status="done"]{ background:var(--green-soft); border-color:var(--green-2); }
+  .stage[data-status="done"] .st-bar > span{ background:var(--green-2); width:100%; }
+  .stage[data-status="active"]{ border-color:var(--orange); }
+  .stage[data-status="error"]{ background:var(--red-soft); border-color:var(--red); }
+
+  .log-ticker{
+    font-family:var(--mono); font-size:12px; background:var(--ink); color:var(--green);
+    padding:10px; border-radius:var(--radius); max-height:220px; overflow-y:auto; border:2px solid var(--ink);
   }
-  h1.title .grad {
-    background: linear-gradient(100deg, #a78bfa 10%, #22d3ee 55%, #2dd4bf 90%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
+  .log-ticker div{ padding:2px 0; border-bottom:1px dashed var(--ink-line); }
+  .log-ticker .lg-err{ color:var(--red); }
+  .log-ticker .lg-dim{ color:var(--text-on-ink-dim); }
+
+  table.data{ width:100%; border-collapse:collapse; font-size:13px; }
+  table.data th, table.data td{ border-bottom:1px solid var(--paper-line); padding:8px 6px; text-align:left; vertical-align:top; }
+  table.data th{ font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-on-paper-dim); }
+
+  .metric-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+  .metric{ border:1px solid var(--ink); background:var(--paper-2); padding:10px; border-radius:var(--radius); }
+  .metric .mv{ font-size:20px; font-weight:900; font-family:var(--mono); }
+  .metric .ml{ font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-on-paper-dim); }
+
+  details.agent-card{ border:1px solid var(--ink); margin-bottom:8px; background:var(--paper-2); border-radius:var(--radius); }
+  details.agent-card > summary{ cursor:pointer; padding:10px 12px; font-weight:700; list-style:none; display:flex; align-items:center; gap:8px; }
+  details.agent-card > summary::-webkit-details-marker{ display:none; }
+  details.agent-card > summary::before{ content:"▸"; color:var(--orange-2); }
+  details.agent-card[open] > summary::before{ content:"▾"; }
+  .agent-detail{ padding:0 12px 12px; display:flex; flex-direction:column; gap:10px; }
+  pre.code-block{
+    background:var(--ink); color:var(--text-on-ink); font-family:var(--mono); font-size:12px; padding:10px;
+    border-radius:var(--radius); overflow-x:auto; white-space:pre-wrap; word-break:break-word;
   }
-  .subtitle { color: var(--text-dim); font-size: 1.05rem; max-width: 620px; margin: 0 auto; }
+  .tool-list, .skill-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; font-size:12px; }
+  .tool-list li, .skill-list li{ border:1px solid var(--paper-line); padding:6px 8px; border-radius:var(--radius); background:#fff; }
 
-  /* ── Glass card ── */
-  .card {
-    background: var(--panel); backdrop-filter: blur(16px);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 1.5rem; margin-bottom: 1.1rem;
-    box-shadow: 0 8px 40px rgba(0,0,0,0.35);
+  .filter-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .transcript{ border:1px solid var(--ink); border-radius:var(--radius); margin-bottom:10px; background:#fff; }
+  .transcript-head{ display:flex; justify-content:space-between; gap:10px; padding:8px 10px; background:var(--paper-2); font-size:12px; font-weight:700; flex-wrap:wrap; }
+  .transcript-body{ padding:10px; font-size:12px; display:flex; flex-direction:column; gap:6px; }
+  .pass{ color:var(--green-deep); font-weight:800; }
+  .fail{ color:var(--red); font-weight:800; }
+
+  .citelist{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; font-size:12px; }
+  .citelist li{ border-left:3px solid var(--orange); padding-left:8px; }
+
+  .status-card{ display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .status-dot-big{ width:16px; height:16px; border-radius:50%; background:var(--paper-line); flex:0 0 auto; }
+  .status-dot-big[data-active="true"]{ background:var(--green-2); box-shadow:0 0 8px var(--green-2); }
+  .status-dot-big[data-active="dry_run"]{ background:var(--orange); }
+
+  dialog.plate-dialog{
+    border:2px solid var(--ink); border-radius:var(--radius); padding:0; width:min(760px,92vw); max-height:86vh;
+    box-shadow:8px 8px 0 var(--paper-line); color:var(--text-on-paper); background:var(--paper);
   }
-  .card-title {
-    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-    color: var(--text-faint); margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;
+  dialog.plate-dialog::backdrop{ background:rgba(0,0,0,.6); }
+  .dlg-head{ display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:2px solid var(--ink); background:var(--ink); color:var(--text-on-ink); }
+  .dlg-body{ padding:16px; overflow-y:auto; max-height:calc(86vh - 56px); }
+  .file-block{ margin-bottom:12px; }
+  .file-block-head{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; }
+  .step-list{ margin:6px 0 0 18px; padding:0; font-size:13px; }
+
+  .empty-state{ text-align:center; padding:28px 14px; color:var(--text-on-paper-dim); }
+  .empty-state .es-icon{ font-size:28px; margin-bottom:8px; }
+  .visually-hidden{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+  .sr-live{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+
+  @media (max-width: 900px){
+    .rail{ position:fixed; left:-320px; top:0; width:300px; transition:left var(--dur); box-shadow:6px 0 20px rgba(0,0,0,.4); }
+    .rail.open{ left:0; }
+    .rail-close{ display:inline-flex; }
+    .rail-toggle{ display:inline-flex; }
+    .scrim.show{ display:block; }
+    .content{ padding:14px; }
   }
-  .card-title .accent { width: 18px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--violet), var(--cyan)); }
-
-  /* ── Build input ── */
-  textarea {
-    width: 100%; min-height: 130px; resize: vertical;
-    background: rgba(7,9,18,0.6); border: 1px solid var(--border);
-    border-radius: 12px; padding: 1rem 1.1rem;
-    color: var(--text); font-family: var(--sans); font-size: 0.95rem; line-height: 1.6;
-    transition: border 0.18s, box-shadow 0.18s; outline: none;
+  @media (max-width: 560px){
+    .stage{ min-width:100%; }
+    .plate{ box-shadow:3px 3px 0 var(--paper-line); }
   }
-  textarea:focus { border-color: var(--border-bright); box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
-  textarea::placeholder { color: var(--text-faint); }
-
-  .build-row { display: flex; gap: 0.75rem; align-items: stretch; margin-top: 0.9rem; flex-wrap: wrap; }
-  select.target {
-    background: rgba(7,9,18,0.6); border: 1px solid var(--border); color: var(--text);
-    border-radius: 11px; padding: 0 0.9rem; font-family: var(--sans); font-size: 0.85rem; cursor: pointer; outline: none;
-  }
-  .btn {
-    font-family: var(--sans); font-weight: 700; font-size: 0.9rem; cursor: pointer;
-    border: none; border-radius: 11px; padding: 0.75rem 1.5rem;
-    transition: all 0.18s; display: inline-flex; align-items: center; gap: 0.5rem;
-  }
-  .btn-primary {
-    color: #0a0d18; flex: 1; justify-content: center; min-width: 160px;
-    background: linear-gradient(135deg, var(--violet), var(--indigo) 60%, var(--cyan));
-    box-shadow: 0 6px 24px var(--glow-v);
-  }
-  .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
-  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; filter: none; }
-  .btn-ghost { background: rgba(120,140,200,0.08); color: var(--text-dim); border: 1px solid var(--border); }
-  .btn-ghost:hover { color: var(--text); border-color: var(--border-bright); }
-
-  .examples { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
-  .chip {
-    font-size: 0.78rem; padding: 0.4rem 0.75rem; border-radius: 999px;
-    border: 1px solid var(--border); color: var(--text-dim);
-    background: rgba(120,140,200,0.04); cursor: pointer; transition: all 0.16s;
-  }
-  .chip:hover { color: var(--text); border-color: var(--border-bright); background: rgba(99,102,241,0.12); }
-
-  /* ── Gallery ── */
-  .gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
-  .cat-filters { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-  .cat-btn {
-    font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.7rem; border-radius: 999px;
-    border: 1px solid var(--border); color: var(--text-dim); background: none; cursor: pointer; transition: all 0.16s;
-  }
-  .cat-btn.active, .cat-btn:hover { color: var(--cyan); border-color: var(--cyan); background: rgba(34,211,238,0.08); }
-  .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 0.85rem; }
-  .tpl {
-    background: rgba(7,9,18,0.5); border: 1px solid var(--border); border-radius: 13px;
-    padding: 1.05rem; cursor: pointer; transition: all 0.2s; position: relative; overflow: hidden;
-  }
-  .tpl::after {
-    content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 0.2s;
-    background: radial-gradient(400px 120px at 0% 0%, rgba(139,92,246,0.12), transparent 70%);
-  }
-  .tpl:hover { border-color: var(--border-bright); transform: translateY(-3px); box-shadow: 0 12px 30px rgba(0,0,0,0.4); }
-  .tpl:hover::after { opacity: 1; }
-  .tpl .ico { font-size: 1.5rem; margin-bottom: 0.5rem; }
-  .tpl h4 { font-size: 0.92rem; font-weight: 700; margin-bottom: 0.3rem; }
-  .tpl .cat { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--violet); }
-  .tpl p { font-size: 0.76rem; color: var(--text-dim); margin: 0.45rem 0 0.6rem; }
-  .tpl .tags { display: flex; gap: 0.3rem; flex-wrap: wrap; }
-  .tpl .tag { font-size: 0.6rem; color: var(--text-faint); background: rgba(120,140,200,0.08); padding: 0.12rem 0.4rem; border-radius: 5px; }
-
-  /* ── Pipeline ── */
-  .pipeline { display: none; }
-  .stages { display: flex; flex-direction: column; gap: 0.55rem; }
-  .stage {
-    display: flex; align-items: center; gap: 0.85rem;
-    padding: 0.85rem 1rem; border-radius: 12px;
-    background: rgba(7,9,18,0.4); border: 1px solid var(--border);
-    transition: all 0.3s;
-  }
-  .stage .s-ico {
-    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
-    display: grid; place-items: center; font-size: 1rem;
-    background: rgba(120,140,200,0.08); transition: all 0.3s;
-  }
-  .stage .s-body { flex: 1; min-width: 0; }
-  .stage .s-name { font-weight: 700; font-size: 0.86rem; }
-  .stage .s-desc { font-size: 0.72rem; color: var(--text-faint); }
-  .stage .s-status { font-size: 0.72rem; font-weight: 600; color: var(--text-faint); flex-shrink: 0; }
-  .stage.active { border-color: var(--border-bright); background: rgba(99,102,241,0.08); }
-  .stage.active .s-ico { background: linear-gradient(135deg, var(--violet), var(--cyan)); box-shadow: 0 0 16px var(--glow-v); animation: pulse 1.4s ease-in-out infinite; }
-  .stage.active .s-status { color: var(--cyan); }
-  .stage.done .s-ico { background: rgba(52,211,153,0.18); color: var(--green); }
-  .stage.done .s-status { color: var(--green); }
-  .stage.failed .s-ico { background: rgba(251,113,133,0.18); color: var(--rose); }
-  .stage.failed .s-status { color: var(--rose); }
-  @keyframes pulse { 0%,100% { box-shadow: 0 0 12px var(--glow-v);} 50% { box-shadow: 0 0 26px var(--glow-v);} }
-
-  .pbar { height: 6px; border-radius: 999px; background: rgba(120,140,200,0.12); margin-top: 1.1rem; overflow: hidden; }
-  .pbar > div { height: 100%; width: 0%; border-radius: 999px;
-    background: linear-gradient(90deg, var(--violet), var(--cyan)); transition: width 0.6s ease; box-shadow: 0 0 12px var(--glow-c); }
-
-  /* live ticker */
-  .ticker { margin-top: 1rem; font-family: var(--mono); font-size: 0.74rem; color: var(--text-dim);
-    background: rgba(7,9,18,0.6); border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem 0.9rem;
-    max-height: 130px; overflow-y: auto; }
-  .ticker div { padding: 0.1rem 0; }
-  .ticker .t-time { color: var(--text-faint); margin-right: 0.5rem; }
-
-  /* ── Results ── */
-  .results { display: none; }
-  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.7rem; margin-bottom: 1.1rem; }
-  @media (max-width: 760px) { .stats { grid-template-columns: repeat(2, 1fr); } }
-  .stat {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 13px;
-    padding: 1rem 0.75rem; text-align: center;
-  }
-  .stat .v { font-size: 1.7rem; font-weight: 800; line-height: 1; }
-  .stat .l { font-size: 0.62rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); margin-top: 0.4rem; }
-
-  .agent {
-    background: rgba(7,9,18,0.45); border: 1px solid var(--border); border-radius: 13px;
-    padding: 1rem 1.1rem; margin-bottom: 0.7rem; transition: all 0.2s;
-  }
-  .agent:hover { border-color: var(--border-bright); }
-  .agent .ah { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
-  .agent .an { font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; gap: 0.5rem; }
-  .agent .an .num { font-size: 0.66rem; color: #0a0d18; background: linear-gradient(135deg,var(--violet),var(--cyan)); padding: 0.1rem 0.45rem; border-radius: 6px; font-weight: 800; }
-  .agent .ar { font-size: 0.74rem; color: var(--teal); font-weight: 600; }
-  .agent .tools { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.6rem; }
-  .tbadge { font-size: 0.66rem; padding: 0.18rem 0.5rem; border-radius: 6px; background: rgba(34,211,238,0.1); color: var(--cyan); border: 1px solid rgba(34,211,238,0.18); }
-  .agent .sp { font-size: 0.78rem; color: var(--text-dim); margin-top: 0.6rem; line-height: 1.5;
-    max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
-  .agent.open .sp { max-height: 400px; overflow-y: auto; }
-  .agent .toggle { font-size: 0.7rem; color: var(--text-faint); cursor: pointer; margin-top: 0.5rem; user-select: none; }
-  .agent .toggle:hover { color: var(--cyan); }
-
-  /* transcripts */
-  .transcript {
-    background: rgba(7,9,18,0.5); border: 1px solid var(--border); border-left: 3px solid var(--border);
-    border-radius: 10px; padding: 0.8rem 0.95rem; margin-bottom: 0.6rem; font-size: 0.8rem;
-  }
-  .transcript.pass { border-left-color: var(--green); }
-  .transcript.fail { border-left-color: var(--rose); }
-  .transcript .th { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
-  .transcript .tname { font-weight: 700; font-size: 0.82rem; }
-  .transcript .tscore { font-family: var(--mono); font-size: 0.72rem; font-weight: 700; }
-  .transcript .io { font-size: 0.75rem; color: var(--text-dim); margin: 0.2rem 0; }
-  .transcript .io b { color: var(--text-faint); font-weight: 600; }
-  .transcript .meta { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-top: 0.45rem; font-size: 0.68rem; color: var(--text-faint); }
-  .transcript .meta .ok { color: var(--green); }
-  .transcript .meta .bad { color: var(--rose); }
-
-  /* citations */
-  .cite { display: flex; gap: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 9px; background: rgba(7,9,18,0.5);
-    border: 1px solid var(--border); margin-bottom: 0.5rem; font-size: 0.78rem; }
-  .cite .cnum { color: var(--cyan); font-weight: 700; font-family: var(--mono); flex-shrink: 0; }
-  .cite a { color: var(--teal); text-decoration: none; word-break: break-all; }
-  .cite a:hover { text-decoration: underline; }
-  .cite .csrc { color: var(--text-faint); font-size: 0.68rem; }
-
-  /* approval */
-  .approval { border: 1px solid var(--amber); background: rgba(251,191,36,0.06); }
-  .approval .card-title { color: var(--amber); }
-  .approval .ahint { font-size: 0.82rem; color: var(--text-dim); margin-bottom: 0.9rem; }
-  .approval .arow { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-  .btn-approve { background: linear-gradient(135deg, var(--green), var(--teal)); color: #052e22; font-weight: 700; }
-  .btn-reject { background: rgba(251,113,133,0.14); color: var(--rose); border: 1px solid rgba(251,113,133,0.3); }
-
-  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.3rem; }
-
-  /* ── Modal ── */
-  .modal-bg {
-    position: fixed; inset: 0; z-index: 100; display: none;
-    background: rgba(4,6,14,0.78); backdrop-filter: blur(6px);
-    align-items: center; justify-content: center; padding: 1.5rem;
-  }
-  .modal-bg.show { display: flex; }
-  .modal {
-    background: var(--panel-solid); border: 1px solid var(--border-bright); border-radius: 18px;
-    max-width: 760px; width: 100%; max-height: 86vh; overflow-y: auto; padding: 1.75rem;
-    box-shadow: 0 30px 90px rgba(0,0,0,0.6);
-  }
-  .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; }
-  .modal-head h2 { font-size: 1.2rem; font-weight: 800; }
-  .modal-head h2 .grad { background: linear-gradient(90deg,#a78bfa,#67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .modal .close { cursor: pointer; font-size: 1.4rem; color: var(--text-dim); line-height: 1; background: none; border: none; }
-  .modal .close:hover { color: var(--text); }
-  .modal .msub { color: var(--text-dim); font-size: 0.82rem; margin-bottom: 1.1rem; }
-  .dep-opt { border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.1rem; margin-bottom: 0.7rem; background: rgba(7,9,18,0.4); }
-  .dep-opt.rec { border-color: var(--teal); box-shadow: 0 0 0 1px rgba(45,212,191,0.2); }
-  .dep-opt .doh { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
-  .dep-opt .doname { font-weight: 700; font-size: 0.95rem; text-transform: capitalize; display: flex; align-items: center; gap: 0.5rem; }
-  .dep-opt .recbadge { font-size: 0.6rem; color: #052e22; background: var(--teal); padding: 0.12rem 0.45rem; border-radius: 5px; font-weight: 800; }
-  .dep-opt .dometa { font-size: 0.7rem; color: var(--text-faint); }
-  .dep-opt p { font-size: 0.78rem; color: var(--text-dim); margin: 0.4rem 0; }
-  .dep-opt .steps { font-family: var(--mono); font-size: 0.72rem; color: var(--text-dim);
-    background: rgba(7,9,18,0.7); border-radius: 8px; padding: 0.6rem 0.8rem; margin-top: 0.5rem; display: none; }
-  .dep-opt .steps div { padding: 0.12rem 0; }
-  .dep-opt.open .steps { display: block; }
-  .dep-opt .more { font-size: 0.7rem; color: var(--cyan); cursor: pointer; margin-top: 0.5rem; user-select: none; }
-
-  .codeblock { font-family: var(--mono); font-size: 0.74rem; color: var(--text-dim);
-    background: rgba(7,9,18,0.7); border: 1px solid var(--border); border-radius: 9px; padding: 0.7rem 0.85rem;
-    overflow-x: auto; position: relative; margin-top: 0.5rem; }
-  .copy { position: absolute; top: 0.4rem; right: 0.4rem; font-size: 0.62rem; padding: 0.2rem 0.5rem;
-    border-radius: 6px; border: 1px solid var(--border); background: rgba(120,140,200,0.1); color: var(--text-dim); cursor: pointer; }
-  .copy:hover { color: var(--text); border-color: var(--border-bright); }
-
-  .error-box { display: none; color: var(--rose); background: rgba(251,113,133,0.07);
-    border: 1px solid rgba(251,113,133,0.25); border-radius: 12px; padding: 1rem 1.1rem; font-size: 0.85rem; margin-bottom: 1.1rem; }
-
-  footer { text-align: center; padding: 2.5rem 1rem; color: var(--text-faint); font-size: 0.74rem; border-top: 1px solid var(--border); margin-top: 3rem; }
-  footer .grad { background: linear-gradient(90deg,#a78bfa,#67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; }
-
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(120,140,200,0.2); border-radius: 8px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(120,140,200,0.35); }
-
-  .muted { color: var(--text-faint); font-size: 0.74rem; }
-  .spin-ico { display: inline-block; animation: spin 1s linear infinite; }
 </style>
 </head>
 <body>
-<div class="aurora"></div>
-<div class="grid-overlay"></div>
+<a href="#main-content" class="skip-link">Skip to main content</a>
 
-<nav>
-  <a href="/" class="brand"><span class="logo">⚡</span><span>GENESIS <span class="grad">ENGINE</span></span></a>
-  <button class="navbtn" onclick="scrollTo2('buildSection')">Build</button>
-  <button class="navbtn" onclick="scrollTo2('gallerySection')">Gallery</button>
-  <button class="navbtn" onclick="openMetrics()">Metrics</button>
-  <a class="link navbtn docs-btn" href="/docs-guide" target="_blank">📖 Docs &amp; Setup</a>
-  <a class="link" href="/docs" target="_blank">API</a>
-</nav>
+<div class="scrim" id="scrim"></div>
 
-<header>
-  <div class="badge-row">
-    <span class="pill"><span class="dot"></span> Live &amp; offline-safe</span>
-    <span class="pill">🛡️ MCP-grounded · anti-hallucination</span>
-    <span class="pill">🧪 Real sandbox execution</span>
-    <span class="pill">🚀 One-click deploy</span>
-  </div>
-  <h1 class="title">AI that builds <span class="grad">real AI</span>.</h1>
-  <p class="subtitle">Describe a problem in plain English. Genesis designs, builds, <strong>actually tests</strong>, and deploys a multi-agent system — with verified tools, visible transcripts, citations, and cost. In about two minutes.</p>
-</header>
-
-<main>
-  <!-- BUILD -->
-  <section class="card" id="buildSection">
-    <div class="card-title"><span class="accent"></span> Describe the multi-agent system you need</div>
-    <textarea id="problem" placeholder="e.g. I need a customer support system with triage, technical support, and billing agents for my B2B SaaS. Triage classifies and routes requests. Tech support handles API questions and debugging. Billing handles invoices, refunds, and plan changes. Escalate complex cases to a human."></textarea>
-    <div class="build-row">
-      <select class="target" id="target" title="Deployment target">
-        <option value="agentsystem">Target: AgentSystem</option>
-        <option value="docker">Target: Docker</option>
-        <option value="azure">Target: Azure</option>
-        <option value="kubernetes">Target: Kubernetes</option>
-        <option value="local">Target: Local</option>
-      </select>
-      <label class="chip" style="display:flex;align-items:center;gap:0.45rem;cursor:pointer">
-        <input type="checkbox" id="approveGate" style="accent-color:var(--violet)"> Require human approval before deploy
-      </label>
-      <button class="btn btn-primary" id="buildBtn" onclick="build()">⚡ Build my system</button>
+<div class="app">
+  <!-- LEFT RAIL -->
+  <nav class="rail" id="rail" aria-label="Projects and session">
+    <div class="rail-head">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">GE</span>
+          <span class="brand-text"><strong>Genesis Engine</strong><span>Agent Foundry</span></span>
+        </div>
+        <button type="button" class="rail-close" id="railClose" aria-label="Close navigation">✕</button>
+      </div>
+      <div id="connPill" class="conn-pill" data-state="checking" role="status">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span id="connText">Checking connection…</span>
+      </div>
+      <div class="rail-key">
+        <label for="apiKeyInput">API Key</label>
+        <div class="key-row">
+          <input id="apiKeyInput" type="password" autocomplete="off" placeholder="X-API-Key value" />
+          <button type="button" class="btn" id="apiKeySave">Set</button>
+        </div>
+        <span class="hint">Stored locally in this browser only. Sent as <code>X-API-Key</code> on every request.</span>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="newBuildBtn">＋ New Build</button>
     </div>
-    <div class="examples">
-      <span class="chip" onclick="setProblem(this.textContent)">🎧 Customer support triage</span>
-      <span class="chip" onclick="setProblem('Build a code review system: one agent reviews Python, one reviews JS/TS, one runs security scanning, and a lead agent aggregates findings into a single report.')">🔍 Code review swarm</span>
-      <span class="chip" onclick="setProblem('Create a research assistant team: a web researcher that searches live sources, a summarizer, and a fact-checker that flags unsupported claims with citations.')">📚 Research team</span>
-      <span class="chip" onclick="setProblem('Design a DevOps automation system with a deployment agent, a monitoring agent, and an incident-response agent that triages alerts and proposes fixes.')">🚀 DevOps automation</span>
-      <span class="chip" onclick="setProblem('Build a personal productivity assistant: an inbox triage agent, a calendar scheduler, and a daily briefing agent that summarizes priorities.')">🗓️ Personal assistant</span>
+    <div class="rail-body">
+      <div class="rail-section-title">Projects <button type="button" class="btn btn-sm btn-ghost" id="refreshProjects" aria-label="Refresh project list">⟳</button></div>
+      <ul class="project-list" id="projectList" aria-label="Project list"></ul>
+
+      <div id="buildsSection" hidden>
+        <div class="rail-section-title" id="buildsTitle">Builds</div>
+        <ul class="build-list" id="buildList" aria-label="Builds for selected project"></ul>
+      </div>
     </div>
-  </section>
+  </nav>
 
-  <div class="error-box" id="error"></div>
+  <!-- MAIN -->
+  <div class="main">
+    <header class="topbar">
+      <button type="button" class="rail-toggle" id="railToggle" aria-expanded="false" aria-controls="rail" aria-label="Open project navigation">☰</button>
+      <h1 id="pageTitle">Build Composer</h1>
+      <div class="top-links">
+        <a href="/docs-guide">Guide</a>
+        <a href="/docs">API Docs</a>
+      </div>
+    </header>
 
-  <!-- PIPELINE -->
-  <section class="card pipeline" id="pipeline">
-    <div class="card-title"><span class="accent"></span> Pipeline · live</div>
-    <div class="stages">
-      <div class="stage" id="st-analyze"><div class="s-ico">🔍</div><div class="s-body"><div class="s-name">Analyze</div><div class="s-desc">Decompose the problem domain</div></div><div class="s-status">queued</div></div>
-      <div class="stage" id="st-architect"><div class="s-ico">🏗️</div><div class="s-body"><div class="s-name">Architect</div><div class="s-desc">Design the agent topology &amp; scenarios</div></div><div class="s-status">queued</div></div>
-      <div class="stage" id="st-build"><div class="s-ico">🔧</div><div class="s-body"><div class="s-name">Build</div><div class="s-desc">Generate prompts &amp; verify tools against live docs</div></div><div class="s-status">queued</div></div>
-      <div class="stage" id="st-test"><div class="s-ico">🧪</div><div class="s-body"><div class="s-name">Test</div><div class="s-desc">Execute agents against real scenarios</div></div><div class="s-status">queued</div></div>
-      <div class="stage" id="st-deploy"><div class="s-ico">🚀</div><div class="s-body"><div class="s-name">Deploy</div><div class="s-desc">Provision on the target platform</div></div><div class="s-status">queued</div></div>
+    <div class="banner banner-offline" id="offlineBanner" role="alert">
+      <strong>⚠ Offline —</strong>&nbsp;cannot reach the Genesis API. Retrying automatically.
     </div>
-    <div class="pbar"><div id="pbar"></div></div>
-    <div class="ticker" id="ticker"></div>
-  </section>
-
-  <!-- APPROVAL -->
-  <section class="card approval" id="approvalCard" style="display:none">
-    <div class="card-title"><span class="accent"></span> ⏸️ Awaiting human approval</div>
-    <div class="ahint">The system was built and verified but is paused before deploy. Review the agents below, then approve to deploy or reject to stop.</div>
-    <div class="arow">
-      <button class="btn btn-approve" onclick="approve(true)">✓ Approve &amp; deploy</button>
-      <button class="btn btn-reject" onclick="approve(false)">✗ Reject</button>
+    <div class="banner banner-noauth" id="authBanner" role="alert">
+      <strong>🔒 Authentication required —</strong>&nbsp;set a valid API key in the left rail to continue.
     </div>
-  </section>
 
-  <!-- RESULTS -->
-  <section class="results" id="results"></section>
+    <main id="main-content" class="content">
 
-  <!-- GALLERY -->
-  <section class="card" id="gallerySection">
-    <div class="gallery-head">
-      <div class="card-title" style="margin:0"><span class="accent"></span> Recipe gallery — start from a proven template</div>
-      <div class="cat-filters" id="catFilters"></div>
-    </div>
-    <div class="gallery-grid" id="galleryGrid"><div class="muted">Loading templates…</div></div>
-  </section>
-</main>
+      <!-- COMPOSER -->
+      <section class="plate" id="composerPlate" aria-labelledby="composerHeading">
+        <div class="hazard"></div>
+        <div class="plate-head"><h2 id="composerHeading">Compose a Build</h2></div>
+        <div class="plate-body">
+          <form id="composerForm">
+            <div class="field">
+              <label for="problemInput">Problem description</label>
+              <textarea id="problemInput" required minlength="10" maxlength="10000" placeholder="Describe the multi-agent system you want built — the problem it must solve, the users it serves, and constraints that matter."></textarea>
+              <span class="hint">10–10,000 characters. This becomes the seed for analysis, architecture and build.</span>
+            </div>
+            <div class="field">
+              <label for="projectNameInput">Project name (optional)</label>
+              <input id="projectNameInput" type="text" maxlength="200" placeholder="Leave blank to auto-name from the problem" />
+            </div>
+            <div class="field">
+              <label for="targetSelect">Deployment target</label>
+              <select id="targetSelect">
+                <option value="agentsystem" selected>agentsystem (only target currently available)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="checkline" for="approvalGate">
+                <input type="checkbox" id="approvalGate" checked />
+                Require human approval before release (recommended)
+              </label>
+              <span class="hint">When checked, the build pauses at <strong>awaiting_approval</strong> until you approve or reject it below.</span>
+            </div>
+            <div class="field">
+              <label id="templateLabel">Template examples</label>
+              <div class="chips" id="templateChips" role="group" aria-labelledby="templateLabel">
+                <span class="hint">Loading templates…</span>
+              </div>
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary" id="submitBuildBtn">Start Build</button>
+              <span id="composerStatus" class="hint" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+      </section>
 
-<!-- DEPLOY MODAL -->
-<div class="modal-bg" id="deployModal" onclick="if(event.target===this)closeDeploy()">
-  <div class="modal">
-    <div class="modal-head">
-      <h2>🚀 Deploy <span class="grad">your system</span></h2>
-      <button class="close" onclick="closeDeploy()">×</button>
-    </div>
-    <div class="msub" id="deploySub">Choose an environment. Every option includes copy-paste steps.</div>
-    <div id="deployBody"><div class="muted">Loading deployment package…</div></div>
+      <!-- PIPELINE -->
+      <section class="plate" id="pipelinePlate" hidden aria-labelledby="pipelineHeading">
+        <div class="plate-head">
+          <h2 id="pipelineHeading">Pipeline</h2>
+          <span class="badge" id="buildStatusBadge">—</span>
+        </div>
+        <div class="plate-body">
+          <p class="hint" id="buildMeta"></p>
+          <div class="stage-track" id="stageTrack"></div>
+          <h3 style="margin-top:16px;">Activity</h3>
+          <div class="log-ticker" id="logTicker" role="log" aria-live="polite" aria-label="Build activity ticker"></div>
+          <p class="hint" id="pollStatus" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- APPROVAL -->
+      <section class="plate" id="approvalPlate" hidden aria-labelledby="approvalHeading">
+        <div class="plate-head"><h2 id="approvalHeading">Approval Gate</h2></div>
+        <div class="plate-body">
+          <p id="approvalInfo"></p>
+          <div class="field">
+            <label for="approvalReason">Reason (optional)</label>
+            <textarea id="approvalReason" maxlength="2000" placeholder="Notes for the audit trail…"></textarea>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-accent" id="approveBtn">✓ Approve &amp; Release</button>
+            <button type="button" class="btn btn-danger" id="rejectBtn">✕ Reject</button>
+          </div>
+          <p class="hint" id="approvalStatus" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- RESULTS -->
+      <section class="plate" id="resultsPlate" hidden aria-labelledby="resultsHeading">
+        <div class="plate-head"><h2 id="resultsHeading">Results</h2></div>
+        <div class="plate-body">
+          <h3>Metrics</h3>
+          <div class="metric-grid" id="metricGrid"></div>
+
+          <h3 style="margin-top:18px;">Generated Agents</h3>
+          <div id="agentAccordion"></div>
+
+          <h3 style="margin-top:18px;">Test Transcripts</h3>
+          <div class="filter-row">
+            <label for="agentFilterSelect" class="hint">Filter by agent:</label>
+            <select id="agentFilterSelect"><option value="">All agents</option></select>
+            <span class="hint" id="transcriptModeHint"></span>
+          </div>
+          <div id="transcriptList"></div>
+
+          <h3 style="margin-top:18px;">Citations</h3>
+          <div id="citationsWrap"></div>
+        </div>
+      </section>
+
+      <!-- RELEASE PANEL (first-class, not a modal) -->
+      <section class="plate" id="releasePlate" hidden aria-labelledby="releaseHeading">
+        <div class="hazard"></div>
+        <div class="plate-head"><h2 id="releaseHeading">Release</h2></div>
+        <div class="plate-body">
+          <div class="status-card">
+            <span class="status-dot-big" id="deployDot"></span>
+            <div>
+              <strong id="deployStatusText">No deployment recorded for this build.</strong>
+              <div class="hint" id="deployEndpoint"></div>
+            </div>
+          </div>
+
+          <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="openDeployPkgBtn">📦 Deployment Package</button>
+            <button type="button" class="btn" id="loadVersionsBtn">🕘 Version History</button>
+            <button type="button" class="btn" id="loadFeedbackBtn">📋 Feedback Summary</button>
+            <button type="button" class="btn btn-primary" id="rebuildBtn">↻ Rebuild from Feedback</button>
+          </div>
+
+          <div id="versionsWrap" style="margin-top:16px;"></div>
+          <div id="feedbackWrap" style="margin-top:16px;"></div>
+        </div>
+      </section>
+
+    </main>
   </div>
 </div>
 
-<!-- METRICS MODAL -->
-<div class="modal-bg" id="metricsModal" onclick="if(event.target===this)closeMetrics()">
-  <div class="modal">
-    <div class="modal-head">
-      <h2>📊 Cost &amp; <span class="grad">telemetry</span></h2>
-      <button class="close" onclick="closeMetrics()">×</button>
-    </div>
-    <div class="msub">Token usage and estimated spend across all builds this session.</div>
-    <div id="metricsBody"><div class="muted">Loading metrics…</div></div>
+<!-- Deploy package dialog -->
+<dialog class="plate-dialog" id="deployDialog" aria-labelledby="deployDialogTitle">
+  <div class="dlg-head">
+    <h2 id="deployDialogTitle" style="margin:0; font-size:14px;">Deployment Package</h2>
+    <button type="button" class="btn btn-sm" id="closeDeployDialog" aria-label="Close dialog">✕ Close</button>
   </div>
-</div>
-
-<footer>
-  <span class="grad">GENESIS ENGINE</span> v0.4.0 · Meta-agent factory · MCP-grounded · Real sandbox testing · Enterprise-ready<br>
-  <span class="muted">Grounded in Microsoft Learn · Context7 · live web search · Every tool verified before use</span>
-</footer>
+  <div class="dlg-body" id="deployDialogBody">
+    <form id="deployPkgForm" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-bottom:14px;">
+      <div class="field" style="margin:0;">
+        <label for="topologySelect">Topology</label>
+        <select id="topologySelect">
+          <option value="router" selected>router</option>
+          <option value="pipeline">pipeline</option>
+          <option value="mesh">mesh</option>
+        </select>
+      </div>
+      <div class="field" style="margin:0;">
+        <label for="pkgProjectName">Project name override</label>
+        <input id="pkgProjectName" type="text" placeholder="optional" />
+      </div>
+      <label class="checkline" for="allowPartial"><input type="checkbox" id="allowPartial" /> Allow partial</label>
+      <button type="submit" class="btn btn-primary">Generate</button>
+    </form>
+    <div id="deployPkgResult"></div>
+  </div>
+</dialog>
 
 <script>
-const API = '/v1';
-let pollTimer = null, sse = null, currentBuild = null, lastStage = null;
+(function(){
+  "use strict";
 
-const STAGES = ['analyze','architect','build','test','deploy'];
-const STAGE_PROG = { analyze: 12, architect: 32, build: 60, test: 82, deploy: 100 };
+  /* ================= State ================= */
+  var state = {
+    apiKey: localStorage.getItem("genesis_api_key") || "",
+    session: null,
+    online: true,
+    authOk: true,
+    projects: [],
+    currentProjectId: null,
+    builds: [],
+    currentBuild: null,
+    agentFilter: "",
+    pollTimer: null,
+    pollAttempt: 0,
+    polling: false,
+    prevSnapshot: null,
+    feedback: null,
+    versions: null,
+    lastFocused: null
+  };
 
-function setProblem(t){ const el=document.getElementById('problem'); el.value=t.replace(/^[^\w]+/, '').trim(); el.focus(); el.scrollIntoView({behavior:'smooth',block:'center'}); }
-function scrollTo2(id){ document.getElementById(id).scrollIntoView({behavior:'smooth'}); }
-function esc(s){ return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-function tick(msg){ const t=document.getElementById('ticker'); const time=new Date().toLocaleTimeString(); t.innerHTML += `<div><span class="t-time">${time}</span>${esc(msg)}</div>`; t.scrollTop=t.scrollHeight; }
-function showError(m){ const e=document.getElementById('error'); e.textContent='⚠ '+m; e.style.display='block'; e.scrollIntoView({behavior:'smooth',block:'center'}); }
+  var STAGE_ORDER = ["analyze","architect","build","test","deploy"];
+  var STAGE_LABEL = {analyze:"Survey", architect:"Draft", build:"Forge", test:"Prove", deploy:"Release"};
+  var STAGE_STATUS_MAP = {
+    queued:{}, analyzing:{analyze:"active"}, architecting:{analyze:"done",architect:"active"},
+    building:{analyze:"done",architect:"done",build:"active"},
+    testing:{analyze:"done",architect:"done",build:"done",test:"active"},
+    deploying:{analyze:"done",architect:"done",build:"done",test:"done",deploy:"active"},
+    awaiting_approval:{analyze:"done",architect:"done",build:"done",test:"done",deploy:"active"},
+    completed:{analyze:"done",architect:"done",build:"done",test:"done",deploy:"done"},
+    failed:{}
+  };
 
-// ── Build ──
-async function build(){
-  const problem = document.getElementById('problem').value.trim();
-  if(problem.length < 10){ showError('Please describe your system in a bit more detail (at least a sentence).'); return; }
-  const target = document.getElementById('target').value;
-  const require_approval = document.getElementById('approveGate').checked;
+  var POLL_BASE = 2000, POLL_MAX = 20000, POLL_FACTOR = 1.6;
 
-  const btn = document.getElementById('buildBtn');
-  btn.disabled = true; btn.innerHTML = '<span class="spin-ico">⏳</span> Building…';
-  document.getElementById('error').style.display='none';
-  document.getElementById('results').style.display='none';
-  document.getElementById('approvalCard').style.display='none';
-  document.getElementById('pipeline').style.display='block';
-  document.getElementById('ticker').innerHTML='';
-  resetStages();
-  document.getElementById('pipeline').scrollIntoView({behavior:'smooth',block:'start'});
-
-  try {
-    const r = await fetch(API+'/generate', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ problem, target, target_config: { require_approval } })
+  /* ================= Safe DOM helpers ================= */
+  function ce(tag, attrs){
+    var el = document.createElement(tag);
+    attrs = attrs || {};
+    Object.keys(attrs).forEach(function(k){
+      var v = attrs[k];
+      if (v === undefined || v === null) return;
+      if (k === "text"){ el.textContent = v; }
+      else if (k === "html_trusted"){ el.innerHTML = v; }
+      else if (k.indexOf("on") === 0 && typeof v === "function"){ el.addEventListener(k.slice(2), v); }
+      else if (k === "class"){ el.className = v; }
+      else { el.setAttribute(k, v); }
     });
-    if(!r.ok){ throw new Error((await r.json().catch(()=>({}))).detail || ('API error '+r.status)); }
-    const data = await r.json();
-    currentBuild = data.build_id;
-    tick('Build queued · id ' + currentBuild.slice(0,8));
-    streamBuild(currentBuild);
-  } catch(e){
-    showError(e.message); resetBtn();
+    for (var i = 2; i < arguments.length; i++){
+      var child = arguments[i];
+      if (child === undefined || child === null) continue;
+      if (Array.isArray(child)){ child.forEach(function(c){ if (c) el.appendChild(c); }); }
+      else if (typeof child === "string"){ el.appendChild(document.createTextNode(child)); }
+      else { el.appendChild(child); }
+    }
+    return el;
   }
-}
-function resetBtn(){ const b=document.getElementById('buildBtn'); b.disabled=false; b.innerHTML='⚡ Build my system'; }
-function resetStages(){
-  STAGES.forEach(s=>{ const el=document.getElementById('st-'+s); el.className='stage'; el.querySelector('.s-status').textContent='queued'; });
-  document.getElementById('pbar').style.width='0%'; lastStage=null;
-}
-function markStage(stage){
-  if(!stage || !STAGES.includes(stage)) return;
-  const idx = STAGES.indexOf(stage);
-  STAGES.forEach((s,i)=>{
-    const el=document.getElementById('st-'+s); const st=el.querySelector('.s-status');
-    if(i<idx){ el.className='stage done'; st.textContent='✓ done'; }
-    else if(i===idx){ el.className='stage active'; st.textContent='running…'; }
-  });
-  document.getElementById('pbar').style.width = (STAGE_PROG[stage]||0)+'%';
-  if(stage!==lastStage){ tick('Stage → '+stage.toUpperCase()); lastStage=stage; }
-}
+  function clear(el){ while (el && el.firstChild) el.removeChild(el.firstChild); }
+  function mount(el){
+    clear(el);
+    for (var i = 1; i < arguments.length; i++){
+      var c = arguments[i];
+      if (c === undefined || c === null) continue;
+      if (Array.isArray(c)) c.forEach(function(x){ if (x) el.appendChild(x); });
+      else el.appendChild(c);
+    }
+  }
+  function fmtDate(s){ if (!s) return "—"; try { return new Date(s).toLocaleString(); } catch(e){ return s; } }
+  function esc(s){ return String(s == null ? "" : s); }
 
-// ── Live stream (SSE) with polling fallback ──
-function streamBuild(id){
-  try {
-    sse = new EventSource(API+'/builds/'+id+'/logs');
-    sse.addEventListener('status', e=>{ const d=JSON.parse(e.data); if(d.stage) markStage(d.stage); });
-    sse.addEventListener('awaiting_approval', e=>{ closeStream(); onAwaitingApproval(id); });
-    sse.addEventListener('complete', e=>{ closeStream(); finalize(id); });
-    sse.onerror = ()=>{ closeStream(); pollBuild(id); };
-  } catch(e){ pollBuild(id); }
-}
-function closeStream(){ if(sse){ sse.close(); sse=null; } }
-function pollBuild(id){
-  if(pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(async ()=>{
-    try {
-      const r = await fetch(API+'/builds/'+id); const d = await r.json();
-      if(d.stage) markStage(d.stage);
-      if(d.status==='awaiting_approval'){ clearInterval(pollTimer); onAwaitingApproval(id); }
-      else if(d.status==='completed'){ clearInterval(pollTimer); finalize(id); }
-      else if(d.status==='failed'){ clearInterval(pollTimer); STAGES.forEach(s=>{}); markFailed(d.stage); showError(d.error||'Build failed — check server logs.'); resetBtn(); }
-    } catch(e){}
-  }, 1400);
-}
-function markFailed(stage){ const el=document.getElementById('st-'+(stage||'deploy')); if(el){ el.className='stage failed'; el.querySelector('.s-status').textContent='✗ failed'; } }
-
-async function finalize(id){
-  STAGES.forEach(s=>{ const el=document.getElementById('st-'+s); el.className='stage done'; el.querySelector('.s-status').textContent='✓ done'; });
-  document.getElementById('pbar').style.width='100%';
-  tick('Pipeline complete ✓');
-  const r = await fetch(API+'/builds/'+id); const d = await r.json();
-  if(d.status==='failed'){ markFailed(d.stage); showError(d.error||'Build failed.'); resetBtn(); return; }
-  let metrics=null; try { metrics = await (await fetch(API+'/builds/'+id+'/metrics')).json(); } catch(e){}
-  renderResults(d, id, metrics);
-  const b=document.getElementById('buildBtn'); b.disabled=false; b.innerHTML='⚡ Build another';
-}
-
-// ── Approval ──
-async function onAwaitingApproval(id){
-  document.getElementById('st-test').className='stage done';
-  document.getElementById('st-test').querySelector('.s-status').textContent='✓ done';
-  document.getElementById('st-deploy').querySelector('.s-status').textContent='paused';
-  document.getElementById('pbar').style.width='82%';
-  tick('Paused — awaiting human approval');
-  document.getElementById('approvalCard').style.display='block';
-  const r = await fetch(API+'/builds/'+id); const d = await r.json();
-  renderResults(d, id, null, true);
-  document.getElementById('approvalCard').scrollIntoView({behavior:'smooth',block:'center'});
-  resetBtn();
-}
-async function approve(ok){
-  if(!currentBuild) return;
-  const url = API+'/builds/'+currentBuild+'/'+(ok?'approve':'reject');
-  const body = ok ? { approver:'web-ui' } : { approver:'web-ui', reason:'Rejected from UI' };
-  try {
-    const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
-    if(!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || 'Action failed');
-    document.getElementById('approvalCard').style.display='none';
-    if(ok){ tick('Approved — deploying…'); document.getElementById('st-deploy').className='stage active';
-            document.getElementById('st-deploy').querySelector('.s-status').textContent='running…';
-            setTimeout(()=>finalize(currentBuild), 800); }
-    else { tick('Rejected — build stopped.'); document.getElementById('st-deploy').className='stage failed';
-           document.getElementById('st-deploy').querySelector('.s-status').textContent='rejected'; }
-  } catch(e){ showError(e.message); }
-}
-
-// ── Results ──
-function renderResults(d, id, metrics, paused){
-  const res = document.getElementById('results'); res.style.display='block';
-  const arts = d.artifacts || {};
-  const agents = arts.agents || [];
-  const tr = d.test_results || {};
-  const score = Math.round((tr.overall_score||0)*100);
-  const ran = tr.scenarios_run||0, passed = tr.scenarios_passed||0;
-  const transcripts = arts.test_transcripts || tr.transcripts || [];
-  const cost = metrics && metrics.build ? metrics.build.cost_usd : (metrics && metrics.total ? metrics.total.cost_usd : 0);
-  const tokens = metrics && metrics.build ? metrics.build.total_tokens : (metrics && metrics.total ? metrics.total.total_tokens : 0);
-  const scoreColor = score>=80?'var(--green)':score>=60?'var(--amber)':'var(--rose)';
-
-  // citations from any agent research artifacts
-  const citations = collectCitations(arts, agents);
-
-  let h = `<div class="stats">
-    <div class="stat"><div class="v" style="color:${scoreColor}">${score}%</div><div class="l">Test score</div></div>
-    <div class="stat"><div class="v" style="color:var(--cyan)">${agents.length}</div><div class="l">Agents built</div></div>
-    <div class="stat"><div class="v" style="color:var(--teal)">${passed}/${ran}</div><div class="l">Scenarios passed</div></div>
-    <div class="stat"><div class="v" style="color:var(--violet)">$${(cost||0).toFixed(4)}</div><div class="l">Est. cost</div></div>
-    <div class="stat"><div class="v" style="color:var(--text-dim)">${(tokens||0).toLocaleString()}</div><div class="l">Tokens</div></div>
-  </div>`;
-
-  // actions
-  h += `<div class="card"><div class="actions">`;
-  if(!paused){ h += `<button class="btn btn-primary" style="flex:0" onclick="openDeploy('${id}')">🚀 Deploy this system</button>`; }
-  h += `<button class="btn btn-ghost" onclick="exportAgents('${id}')">⬇ Export agents</button>
-        <button class="btn btn-ghost" onclick="openMetrics('${id}')">📊 Cost breakdown</button>
-        </div></div>`;
-
-  // agents
-  h += `<div class="card"><div class="card-title"><span class="accent"></span> Generated agents (${agents.length})</div>`;
-  agents.forEach((a,i)=>{
-    const tools = (a.tools||[]).map(t=> typeof t==='string'? t : (t.name||'tool'));
-    h += `<div class="agent" id="ag-${i}">
-      <div class="ah"><div class="an"><span class="num">${i+1}</span> ${esc(a.name)}</div><div class="ar">${esc(a.role||'')}</div></div>
-      <div class="tools">${tools.map(t=>`<span class="tbadge">🔧 ${esc(t)}</span>`).join('') || '<span class="muted">no external tools</span>'}</div>
-      <div class="toggle" onclick="document.getElementById('ag-${i}').classList.toggle('open')">▾ system prompt</div>
-      <div class="sp">${esc(a.system_prompt||'')}</div>
-    </div>`;
-  });
-  h += `</div>`;
-
-  // transcripts
-  if(transcripts.length){
-    h += `<div class="card"><div class="card-title"><span class="accent"></span> 🧪 Real execution transcripts (${transcripts.length})</div>`;
-    transcripts.forEach(t=>{
-      const ok = t.passed; const sc = Math.round((t.score||0)*100);
-      const te = (t.tools_expected||[]); const tx = (t.tools_executed||[]);
-      h += `<div class="transcript ${ok?'pass':'fail'}">
-        <div class="th"><span class="tname">${ok?'✓':'✗'} ${esc(t.scenario||'scenario')} <span class="muted">· ${esc(t.agent||'')}</span></span>
-          <span class="tscore" style="color:${ok?'var(--green)':'var(--rose)'}">${sc}%</span></div>
-        <div class="io"><b>input</b> ${esc((t.input||'').slice(0,260))}</div>
-        <div class="io"><b>output</b> ${esc((t.output||'').slice(0,320))}</div>
-        <div class="meta">
-          <span>${t.expected_found||0}/${t.expected_total||0} expectations met</span>
-          ${te.length?`<span>tools: ${te.map(x=> tx.includes(x)?`<span class="ok">${esc(x)}✓</span>`:`<span class="bad">${esc(x)}✗</span>`).join(' ')}</span>`:''}
-          ${t.route_to?`<span>route→ ${esc(t.routed_agent||'?')} ${t.routing_correct?'<span class="ok">✓</span>':'<span class="bad">✗</span>'}</span>`:''}
-          <span>${Math.round(t.latency_ms||0)}ms · ${esc(t.mode||'')}</span>
-        </div>
-      </div>`;
-    });
-    h += `</div>`;
+  /* ================= API layer ================= */
+  function ApiError(message, status, body){
+    var e = new Error(message);
+    e.name = "ApiError";
+    e.status = status;
+    e.body = body;
+    return e;
   }
 
-  // citations
-  if(citations.length){
-    h += `<div class="card"><div class="card-title"><span class="accent"></span> 🔗 Sources &amp; citations — every claim grounded</div>`;
-    citations.slice(0,12).forEach((c,i)=>{
-      h += `<div class="cite"><span class="cnum">[${i+1}]</span><div><a href="${esc(c.url||'#')}" target="_blank">${esc(c.title||c.url||'source')}</a><div class="csrc">${esc(c.source||'')}</div></div></div>`;
-    });
-    h += `</div>`;
+  function setConn(stateName, text){
+    var pill = document.getElementById("connPill");
+    var txt = document.getElementById("connText");
+    pill.setAttribute("data-state", stateName);
+    txt.textContent = text;
+    var offlineBanner = document.getElementById("offlineBanner");
+    var authBanner = document.getElementById("authBanner");
+    offlineBanner.classList.toggle("show", stateName === "offline" || stateName === "error");
+    authBanner.classList.toggle("show", stateName === "auth");
   }
 
-  res.innerHTML = h;
-  if(!paused) res.scrollIntoView({behavior:'smooth',block:'start'});
-}
-
-function collectCitations(arts, agents){
-  const out = []; const seen = new Set();
-  function add(c){ if(c && c.url && !seen.has(c.url)){ seen.add(c.url); out.push(c); } }
-  // domain model / architecture may carry citations; agents may carry research
-  [arts.domain_model, arts.architecture].forEach(o=>{
-    if(o && Array.isArray(o.citations)) o.citations.forEach(add);
-  });
-  agents.forEach(a=>{ if(Array.isArray(a.citations)) a.citations.forEach(add);
-                      if(a.research && Array.isArray(a.research.citations)) a.research.citations.forEach(add); });
-  return out;
-}
-
-async function exportAgents(id){
-  try {
-    const d = await (await fetch(API+'/builds/'+id+'/export?format=individual')).json();
-    const files = d.files||{}; const entries = Object.entries(files);
-    entries.forEach(([fn,content],i)=> setTimeout(()=>{
-      const blob = new Blob([content],{type:'text/plain'}); const a=document.createElement('a');
-      a.href=URL.createObjectURL(blob); a.download=fn; a.click();
-    }, i*180));
-    tick('Exported '+entries.length+' files');
-  } catch(e){ showError('Export failed: '+e.message); }
-}
-
-// ── Deploy modal ──
-async function openDeploy(id){
-  const m=document.getElementById('deployModal'); m.classList.add('show');
-  const body=document.getElementById('deployBody'); body.innerHTML='<div class="muted">Loading deployment package…</div>';
-  try {
-    const d = await (await fetch(API+'/builds/'+id+'/deploy-package')).json();
-    document.getElementById('deploySub').textContent = `${d.agent_count} agent(s) · ${d.summary||''}`;
-    let h='';
-    (d.options||[]).forEach((o,i)=>{
-      const rec = o.name===d.recommended;
-      h += `<div class="dep-opt ${rec?'rec':''}" id="dep-${i}">
-        <div class="doh"><div class="doname">${depIcon(o.name)} ${esc(o.name)} ${rec?'<span class="recbadge">RECOMMENDED</span>':''}</div>
-          <div class="dometa">${esc(o.complexity||'')} · ${esc(o.estimated_time||'')}</div></div>
-        <p>${esc(o.description||'')}</p>
-        <div class="more" onclick="document.getElementById('dep-${i}').classList.toggle('open')">▾ ${(o.steps||[]).length} steps</div>
-        <div class="steps">${(o.steps||[]).map((s,j)=>`<div>${j+1}. ${esc(s)}</div>`).join('')}</div>
-      </div>`;
+  function apiFetch(path, opts){
+    opts = opts || {};
+    var headers = Object.assign({}, opts.headers || {});
+    if (state.apiKey) headers["X-API-Key"] = state.apiKey;
+    var init = {
+      method: opts.method || "GET",
+      headers: headers
+    };
+    if (opts.json !== undefined){
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.json);
+    }
+    return fetch(path, init).then(function(resp){
+      return resp.text().then(function(text){
+        var data = null;
+        if (text){ try { data = JSON.parse(text); } catch(e){ data = text; } }
+        if (!resp.ok){
+          var msg = (data && data.detail) ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : ("Request failed (" + resp.status + ")");
+          if (resp.status === 401 || resp.status === 403){
+            setConn("auth", resp.status === 401 ? "Authentication required" : "Access denied for this key");
+          } else {
+            setConn("error", "API error " + resp.status);
+          }
+          throw new ApiError(msg, resp.status, data);
+        }
+        if (state.online === false){ state.online = true; }
+        return data;
+      });
+    }, function(networkErr){
+      state.online = false;
+      setConn("offline", "Cannot reach the Genesis API");
+      throw new ApiError("Network error: " + networkErr.message, 0, null);
     });
-    body.innerHTML = h || '<div class="muted">No deployment options available.</div>';
-  } catch(e){ body.innerHTML='<div class="error-box" style="display:block">Could not load package: '+esc(e.message)+'</div>'; }
-}
-function depIcon(n){ return ({docker:'🐳',azure:'☁️',kubernetes:'☸️',local:'💻',agentsystem:'🤖'})[n]||'📦'; }
-function closeDeploy(){ document.getElementById('deployModal').classList.remove('show'); }
+  }
 
-// ── Metrics modal ──
-async function openMetrics(buildId){
-  const m=document.getElementById('metricsModal'); m.classList.add('show');
-  const body=document.getElementById('metricsBody'); body.innerHTML='<div class="muted">Loading metrics…</div>';
-  try {
-    const url = (typeof buildId==='string') ? API+'/builds/'+buildId+'/metrics' : API+'/metrics';
-    const d = await (await fetch(url)).json();
-    const tot = d.build || d.total || {};
-    let h = `<div class="stats" style="margin-bottom:1rem">
-      <div class="stat"><div class="v" style="color:var(--violet)">$${(tot.cost_usd||0).toFixed(4)}</div><div class="l">Cost</div></div>
-      <div class="stat"><div class="v" style="color:var(--cyan)">${(tot.total_tokens||0).toLocaleString()}</div><div class="l">Tokens</div></div>
-      <div class="stat"><div class="v" style="color:var(--teal)">${tot.calls||0}</div><div class="l">LLM calls</div></div>
-    </div>`;
-    if(d.by_stage && Object.keys(d.by_stage).length){
-      h += `<div class="card-title"><span class="accent"></span> By stage</div>`;
-      Object.entries(d.by_stage).forEach(([k,v])=>{
-        h += `<div class="cite"><span class="cnum">${esc(k)}</span><div>$${(v.cost_usd||0).toFixed(4)} · ${(v.total_tokens||0).toLocaleString()} tokens · ${v.calls||0} calls</div></div>`;
+  /* ================= Session detection ================= */
+  function detectSession(){
+    setConn("checking", "Checking connection…");
+    return apiFetch("/v1/session").then(function(sess){
+      state.session = sess;
+      var label = sess.authenticated ? ("Connected · " + (sess.role || "user")) : "Connected (anonymous)";
+      setConn("online", label);
+      return sess;
+    }, function(err){
+      if (err.status === 404){
+        // Backend doesn't expose /v1/session yet — probe /v1/projects to infer status.
+        return apiFetch("/v1/projects").then(function(){
+          state.session = {auth_enabled:null, authenticated:null, role:null, principal:null};
+          setConn("online", "Connected (session status unavailable)");
+        }, function(err2){
+          if (err2.status === 401 || err2.status === 403){
+            state.session = {auth_enabled:true, authenticated:false, role:null, principal:null};
+          } else if (err2.status === 0){
+            state.session = null;
+          } else {
+            setConn("error", "Unexpected API error");
+          }
+          throw err2;
+        });
+      }
+      if (err.status === 401 || err.status === 403){
+        state.session = {auth_enabled:true, authenticated:false, role:null, principal:null};
+      }
+      throw err;
+    });
+  }
+
+  /* ================= API key controls ================= */
+  document.getElementById("apiKeyInput").value = state.apiKey;
+  document.getElementById("apiKeySave").addEventListener("click", function(){
+    var v = document.getElementById("apiKeyInput").value.trim();
+    state.apiKey = v;
+    if (v) localStorage.setItem("genesis_api_key", v); else localStorage.removeItem("genesis_api_key");
+    detectSession().catch(function(){});
+    loadProjects();
+  });
+
+  /* ================= Rail: mobile toggle ================= */
+  var rail = document.getElementById("rail");
+  var scrim = document.getElementById("scrim");
+  function openRail(){
+    rail.classList.add("open");
+    scrim.classList.add("show");
+    document.getElementById("railToggle").setAttribute("aria-expanded","true");
+    state.lastFocused = document.activeElement;
+    document.getElementById("railClose").focus();
+  }
+  function closeRail(){
+    rail.classList.remove("open");
+    scrim.classList.remove("show");
+    document.getElementById("railToggle").setAttribute("aria-expanded","false");
+    if (state.lastFocused) state.lastFocused.focus();
+  }
+  document.getElementById("railToggle").addEventListener("click", openRail);
+  document.getElementById("railClose").addEventListener("click", closeRail);
+  scrim.addEventListener("click", closeRail);
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape" && rail.classList.contains("open")) closeRail();
+  });
+
+  /* ================= Projects ================= */
+  function loadProjects(){
+    var list = document.getElementById("projectList");
+    mount(list, ce("li", {}, ce("span", {class:"rail-empty"}, "Loading projects…")));
+    apiFetch("/v1/projects").then(function(data){
+      state.projects = (data && data.items) || [];
+      renderProjects();
+    }, function(err){
+      mount(list, ce("li", {}, ce("span", {class:"rail-error"}, "Failed to load projects: " + err.message)));
+    });
+  }
+
+  function renderProjects(){
+    var list = document.getElementById("projectList");
+    if (!state.projects.length){
+      mount(list, ce("li", {}, ce("span", {class:"rail-empty"}, "No projects yet. Start a build to create one.")));
+      return;
+    }
+    var items = state.projects.map(function(p){
+      var btn = ce("button", {
+        type:"button", class:"rail-item",
+        "aria-current": (p.id === state.currentProjectId) ? "true" : "false",
+        onclick: function(){ selectProject(p.id); }
+      },
+        ce("span", {class:"ri-name"}, p.name || p.id),
+        ce("span", {class:"ri-meta"}, (p.status || "—") + " · " + (p.build_count || 0) + " build(s)")
+      );
+      return ce("li", {}, btn);
+    });
+    mount(list, items);
+  }
+
+  function selectProject(id){
+    state.currentProjectId = id;
+    renderProjects();
+    document.getElementById("buildsSection").hidden = false;
+    var blist = document.getElementById("buildList");
+    mount(blist, ce("li", {}, ce("span", {class:"rail-empty"}, "Loading builds…")));
+    apiFetch("/v1/projects/" + encodeURIComponent(id) + "/builds").then(function(data){
+      state.builds = (data && data.items) || [];
+      renderBuilds();
+    }, function(err){
+      mount(blist, ce("li", {}, ce("span", {class:"rail-error"}, "Failed to load builds: " + err.message)));
+    });
+  }
+
+  function renderBuilds(){
+    var list = document.getElementById("buildList");
+    if (!state.builds.length){
+      mount(list, ce("li", {}, ce("span", {class:"rail-empty"}, "No builds in this project.")));
+      return;
+    }
+    var items = state.builds.map(function(b){
+      var btn = ce("button", {
+        type:"button", class:"rail-item",
+        "aria-current": (state.currentBuild && b.id === state.currentBuild.id) ? "true" : "false",
+        onclick: function(){ openBuild(b.id); }
+      },
+        ce("span", {class:"ri-name mono"}, b.id.slice(0,10) + "…"),
+        ce("span", {class:"badge badge-" + b.status}, b.status)
+      );
+      return ce("li", {}, btn);
+    });
+    mount(list, items);
+  }
+
+  document.getElementById("refreshProjects").addEventListener("click", loadProjects);
+
+  /* ================= URL sync ================= */
+  function syncUrl(){
+    var params = new URLSearchParams(window.location.search);
+    if (state.currentBuild) params.set("build", state.currentBuild.id); else params.delete("build");
+    if (state.agentFilter) params.set("agent", state.agentFilter); else params.delete("agent");
+    var q = params.toString();
+    history.replaceState(null, "", window.location.pathname + (q ? "?" + q : ""));
+  }
+
+  /* ================= Build open / polling ================= */
+  function openBuild(id){
+    document.getElementById("composerStatus").textContent = "";
+    apiFetch("/v1/builds/" + encodeURIComponent(id)).then(function(build){
+      setBuild(build);
+      if (rail.classList.contains("open")) closeRail();
+    }, function(err){
+      document.getElementById("pageTitle").textContent = "Build not found";
+      alertPanel(err);
+    });
+  }
+
+  function alertPanel(err){
+    document.getElementById("pipelinePlate").hidden = false;
+    document.getElementById("pollStatus").textContent = "Error: " + err.message;
+  }
+
+  function setBuild(build){
+    stopPolling();
+    state.prevSnapshot = build;
+    state.currentBuild = build;
+    state.currentProjectId = build.project_id;
+    clearLogTicker();
+    diffAndLog(null, build);
+    renderBuild();
+    syncUrl();
+    if (!isTerminalBuild(build)){
+      startPolling(build.id);
+    } else {
+      loadResults(build);
+    }
+  }
+
+  function renderBuild(){
+    var b = state.currentBuild;
+    if (!b) return;
+    document.getElementById("pageTitle").textContent = "Build " + b.id.slice(0,10) + "…";
+    document.getElementById("pipelinePlate").hidden = false;
+    var badge = document.getElementById("buildStatusBadge");
+    badge.className = "badge badge-" + b.status;
+    badge.textContent = b.status;
+    document.getElementById("buildMeta").textContent =
+      "Project " + b.project_id + " · created " + fmtDate(b.created_at) + (b.completed_at ? (" · completed " + fmtDate(b.completed_at)) : "");
+
+    var track = document.getElementById("stageTrack");
+    var statuses = STAGE_STATUS_MAP[b.status] || {};
+    var stages = STAGE_ORDER.map(function(s){
+      var st = statuses[s] || "pending";
+      if (b.status === "failed" && b.stage === s) st = "error";
+      var pct = (b.stage === s) ? Math.round((b.stage_progress || 0) * 100) : (st === "done" ? 100 : 0);
+      return ce("div", {class:"stage", "data-status":st},
+        ce("span", {class:"st-label"}, STAGE_LABEL[s]),
+        ce("div", {class:"st-bar"}, ce("span", {style:"width:" + pct + "%"}))
+      );
+    });
+    mount(track, stages);
+
+    if (b.status === "awaiting_approval"){
+      document.getElementById("approvalPlate").hidden = false;
+      document.getElementById("approvalInfo").textContent = "This build is paused awaiting a human decision before release.";
+    } else {
+      document.getElementById("approvalPlate").hidden = true;
+    }
+
+    if (isTerminalBuild(b)) loadResults(b);
+    document.getElementById("releasePlate").hidden = !isTerminalBuild(b);
+  }
+
+  function isTerminalBuild(build){
+    return !!build && (
+      build.is_terminal === true ||
+      build.status === "completed" ||
+      build.status === "failed"
+    );
+  }
+
+  function clearLogTicker(){ clear(document.getElementById("logTicker")); }
+  function appendLog(text, isErr){
+    var t = document.getElementById("logTicker");
+    var line = ce("div", {class: isErr ? "lg-err" : ""}, "[" + new Date().toLocaleTimeString() + "] " + text);
+    t.appendChild(line);
+    t.scrollTop = t.scrollHeight;
+  }
+
+  function diffAndLog(prev, next){
+    if (!prev){
+      appendLog("Tracking build " + next.id);
+      if (next.error) appendLog("Error: " + next.error, true);
+    }
+    else {
+      if (prev.status !== next.status) appendLog("Status → " + next.status);
+      if (prev.stage !== next.stage && next.stage) appendLog("Stage → " + next.stage);
+      if (prev.error !== next.error && next.error) appendLog("Error: " + next.error, true);
+    }
+  }
+
+  function startPolling(buildId){
+    stopPolling();
+    state.polling = true;
+    state.pollAttempt = 0;
+    tick(buildId);
+  }
+  function stopPolling(){
+    state.polling = false;
+    if (state.pollTimer){ clearTimeout(state.pollTimer); state.pollTimer = null; }
+    document.getElementById("pollStatus").textContent = "";
+  }
+  function tick(buildId){
+    if (!state.polling) return;
+    apiFetch("/v1/builds/" + encodeURIComponent(buildId)).then(function(build){
+      diffAndLog(state.prevSnapshot, build);
+      state.prevSnapshot = build;
+      state.currentBuild = build;
+      state.pollAttempt = 0;
+      renderBuild();
+      document.getElementById("pollStatus").textContent = "Live — polling every " + Math.round(POLL_BASE/1000) + "s";
+      if (isTerminalBuild(build)){
+        stopPolling();
+        return;
+      }
+      state.pollTimer = setTimeout(function(){ tick(buildId); }, POLL_BASE);
+    }, function(err){
+      state.pollAttempt++;
+      var delay = Math.min(POLL_MAX, POLL_BASE * Math.pow(POLL_FACTOR, state.pollAttempt));
+      document.getElementById("pollStatus").textContent =
+        "Poll failed (" + err.message + ") — retry #" + state.pollAttempt + " in " + Math.round(delay/1000) + "s";
+      state.pollTimer = setTimeout(function(){ tick(buildId); }, delay);
+    });
+  }
+
+  /* ================= Composer ================= */
+  document.getElementById("composerForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var problem = document.getElementById("problemInput").value.trim();
+    var projectName = document.getElementById("projectNameInput").value.trim();
+    var target = document.getElementById("targetSelect").value;
+    var gate = document.getElementById("approvalGate").checked;
+    var statusEl = document.getElementById("composerStatus");
+    if (problem.length < 10){ statusEl.textContent = "Problem description must be at least 10 characters."; return; }
+    var body = { problem: problem, target: target, target_config: { require_approval: gate } };
+    if (projectName) body.project_name = projectName;
+    var btn = document.getElementById("submitBuildBtn");
+    btn.disabled = true;
+    statusEl.textContent = "Submitting…";
+    apiFetch("/v1/generate", { method:"POST", json: body }).then(function(res){
+      statusEl.textContent = "Build queued: " + res.build_id;
+      btn.disabled = false;
+      openBuild(res.build_id);
+      loadProjects();
+    }, function(err){
+      statusEl.textContent = "Failed to start build: " + err.message;
+      btn.disabled = false;
+    });
+  });
+
+  document.getElementById("newBuildBtn").addEventListener("click", function(){
+    state.currentBuild = null;
+    stopPolling();
+    document.getElementById("pipelinePlate").hidden = true;
+    document.getElementById("approvalPlate").hidden = true;
+    document.getElementById("resultsPlate").hidden = true;
+    document.getElementById("releasePlate").hidden = true;
+    document.getElementById("pageTitle").textContent = "Build Composer";
+    document.getElementById("problemInput").focus();
+    syncUrl();
+    if (rail.classList.contains("open")) closeRail();
+  });
+
+  /* ================= Templates ================= */
+  function loadTemplates(){
+    apiFetch("/v1/templates").then(function(data){
+      var wrap = document.getElementById("templateChips");
+      var items = (data && data.items) || [];
+      if (!items.length){ mount(wrap, ce("span",{class:"hint"},"No templates available.")); return; }
+      mount(wrap, items.map(function(t){
+        return ce("button", {type:"button", class:"chip", onclick:function(){
+          document.getElementById("problemInput").value = t.prompt || t.summary || "";
+          if (t.target) document.getElementById("targetSelect").value = t.target;
+          document.getElementById("problemInput").focus();
+        }}, (t.icon ? (t.icon + " ") : "") + t.title);
+      }));
+    }, function(err){
+      mount(document.getElementById("templateChips"), ce("span",{class:"hint"}, "Templates unavailable: " + err.message));
+    });
+  }
+
+  /* ================= Approval ================= */
+  document.getElementById("approveBtn").addEventListener("click", function(){ decide(true); });
+  document.getElementById("rejectBtn").addEventListener("click", function(){ decide(false); });
+  function decide(approve){
+    if (!state.currentBuild) return;
+    var reason = document.getElementById("approvalReason").value.trim();
+    var statusEl = document.getElementById("approvalStatus");
+    var path = "/v1/builds/" + encodeURIComponent(state.currentBuild.id) + (approve ? "/approve" : "/reject");
+    statusEl.textContent = approve ? "Approving and finalizing release…" : "Rejecting…";
+    apiFetch(path, { method:"POST", json:{ reason: reason || undefined } }).then(function(res){
+      statusEl.textContent = "Done: " + res.status + (res.endpoint_url ? (" · " + res.endpoint_url) : "");
+      openBuild(state.currentBuild.id);
+    }, function(err){
+      statusEl.textContent = "Failed: " + err.message;
+    });
+  }
+
+  /* ================= Results ================= */
+  function loadResults(build){
+    document.getElementById("resultsPlate").hidden = false;
+    loadMetrics(build.id);
+    renderAgents(build);
+    renderTranscripts(build);
+    renderCitations(build);
+  }
+
+  function loadMetrics(buildId){
+    var grid = document.getElementById("metricGrid");
+    apiFetch("/v1/builds/" + encodeURIComponent(buildId) + "/metrics").then(function(m){
+      var b = m.build || m.total || {};
+      var cells = [
+        ["Calls", b.calls], ["Prompt tok", b.prompt_tokens], ["Completion tok", b.completion_tokens],
+        ["Total tok", b.total_tokens], ["Cost (USD)", (b.cost_usd != null ? b.cost_usd.toFixed(4) : "—")]
+      ];
+      mount(grid, cells.map(function(c){
+        return ce("div",{class:"metric"}, ce("div",{class:"mv"}, esc(c[1] == null ? "—" : c[1])), ce("div",{class:"ml"}, c[0]));
+      }));
+    }, function(err){
+      mount(grid, [ce("div",{class:"hint"}, "Metrics unavailable: " + err.message)]);
+    });
+  }
+
+  function renderAgents(build){
+    var wrap = document.getElementById("agentAccordion");
+    var agents = (build.artifacts && build.artifacts.agents) || [];
+    var filterSel = document.getElementById("agentFilterSelect");
+    mount(filterSel, [ce("option",{value:""},"All agents")].concat(agents.map(function(a){
+      return ce("option",{value:a.name}, a.name);
+    })));
+    filterSel.value = state.agentFilter || "";
+    filterSel.onchange = function(){ state.agentFilter = filterSel.value; syncUrl(); renderTranscripts(build); };
+
+    if (!agents.length){
+      mount(wrap, [ce("div",{class:"empty-state"}, ce("div",{class:"es-icon"},"—"), "No generated agents recorded for this build yet.")]);
+      return;
+    }
+    mount(wrap, agents.map(function(a){
+      var tools = (a.tools || []).map(function(t){
+        return ce("li", {}, ce("strong",{}, t.name), " — " + (t.description || "") + (t.auth_required ? " (auth required)" : ""));
+      });
+      var skills = (a.skills || []).map(function(s){
+        return ce("li", {}, ce("strong",{}, s.name), s.category ? (" [" + s.category + "]") : "");
+      });
+      return ce("details", {class:"agent-card"},
+        ce("summary", {}, a.name + " — " + (a.role || "")),
+        ce("div", {class:"agent-detail"},
+          ce("div", {}, ce("strong",{},"System prompt"), ce("pre",{class:"code-block"}, a.system_prompt || "—")),
+          ce("div", {}, ce("strong",{},"Tools"), ce("ul",{class:"tool-list"}, tools.length ? tools : [ce("li",{},"None")])),
+          ce("div", {}, ce("strong",{},"Skills"), ce("ul",{class:"skill-list"}, skills.length ? skills : [ce("li",{},"None")]))
+        )
+      );
+    }));
+  }
+
+  function renderTranscripts(build){
+    var wrap = document.getElementById("transcriptList");
+    var transcripts = (build.test_results && build.test_results.transcripts) ||
+                       (build.artifacts && build.artifacts.test_transcripts) || [];
+    var filtered = state.agentFilter ? transcripts.filter(function(t){ return t.agent === state.agentFilter; }) : transcripts;
+    var hint = document.getElementById("transcriptModeHint");
+    if (!transcripts.length){
+      mount(wrap, [ce("div",{class:"empty-state"}, ce("div",{class:"es-icon"},"—"), "No test transcripts recorded for this build.")]);
+      hint.textContent = "";
+      return;
+    }
+    var modes = Array.from(new Set(transcripts.map(function(t){ return t.mode; }).filter(Boolean)));
+    hint.textContent = modes.length ? ("Execution mode: " + modes.join(", ") + " — tool calls are simulated in a sandbox unless mode is 'execution' with recorded tool routing.") : "";
+    if (!filtered.length){
+      mount(wrap, [ce("div",{class:"empty-state"}, "No transcripts match agent \"" + state.agentFilter + "\".")]);
+      return;
+    }
+    mount(wrap, filtered.map(function(t){
+      return ce("div",{class:"transcript"},
+        ce("div",{class:"transcript-head"},
+          ce("span",{}, (t.scenario || "scenario") + " · " + (t.agent || "")),
+          ce("span",{class: t.passed ? "pass" : "fail"}, t.passed ? "PASS" : "FAIL")
+        ),
+        ce("div",{class:"transcript-body"},
+          ce("div",{}, ce("strong",{},"Input: "), t.input || "—"),
+          ce("div",{}, ce("strong",{},"Output: "), t.output || "—"),
+          ce("div",{class:"hint"}, "Score " + (t.score != null ? t.score : "—") + " · Latency " + (t.latency_ms != null ? t.latency_ms + "ms" : "—") + " · Mode " + (t.mode || "—"))
+        )
+      );
+    }));
+  }
+
+  function collectCitations(build){
+    var out = [];
+    var artifacts = build.artifacts || {};
+    function grab(obj, src){
+      if (!obj) return;
+      if (Array.isArray(obj.citations)) obj.citations.forEach(function(c){ out.push({src:src, c:c}); });
+    }
+    grab(artifacts.domain_model, "domain_model");
+    grab(artifacts.architecture, "architecture");
+    (artifacts.agents || []).forEach(function(a){
+      grab(a, "agent:" + a.name);
+      if (a.research) grab(a.research, "agent:" + a.name + ":research");
+    });
+    return out;
+  }
+
+  function renderCitations(build){
+    var wrap = document.getElementById("citationsWrap");
+    var cites = collectCitations(build);
+    if (!cites.length){
+      mount(wrap, [ce("p",{class:"hint"}, "No citations recorded for this build.")]);
+      return;
+    }
+    var list = ce("ul",{class:"citelist"}, cites.map(function(entry){
+      var c = entry.c;
+      var url = (typeof c === "string") ? c : (c.url || c.link || "");
+      var label = (typeof c === "string") ? c : (c.title || c.name || url);
+      var li = ce("li",{});
+      if (url){
+        li.appendChild(ce("a", {href:url, target:"_blank", rel:"noopener noreferrer"}, label));
+      } else {
+        li.appendChild(document.createTextNode(label));
+      }
+      li.appendChild(document.createTextNode(" — " + entry.src));
+      return li;
+    }));
+    mount(wrap, [list]);
+  }
+
+  /* ================= Release panel ================= */
+  function renderReleaseStatus(){
+    var b = state.currentBuild;
+    var dot = document.getElementById("deployDot");
+    var text = document.getElementById("deployStatusText");
+    var ep = document.getElementById("deployEndpoint");
+    var dep = b && b.artifacts && b.artifacts.deployment;
+    if (!dep){
+      dot.setAttribute("data-active","false");
+      text.textContent = "No deployment recorded for this build.";
+      ep.textContent = "";
+      return;
+    }
+    dot.setAttribute("data-active", dep.status === "active" ? "true" : "dry_run");
+    text.textContent = dep.status === "active" ? "Deployment is ACTIVE." : "Deployment packaged (dry run) — not yet live.";
+    ep.textContent = dep.endpoint_url ? ("Endpoint: " + dep.endpoint_url) : "";
+  }
+
+  var deployDialog = document.getElementById("deployDialog");
+  document.getElementById("openDeployPkgBtn").addEventListener("click", function(){
+    if (!state.currentBuild) return;
+    state.lastFocused = document.activeElement;
+    deployDialog.showModal();
+    document.getElementById("topologySelect").focus();
+  });
+  document.getElementById("closeDeployDialog").addEventListener("click", function(){ deployDialog.close(); });
+  deployDialog.addEventListener("close", function(){ if (state.lastFocused) state.lastFocused.focus(); });
+  deployDialog.addEventListener("click", function(e){ if (e.target === deployDialog) deployDialog.close(); });
+
+  document.getElementById("deployPkgForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var topology = document.getElementById("topologySelect").value;
+    var name = document.getElementById("pkgProjectName").value.trim();
+    var partial = document.getElementById("allowPartial").checked;
+    var resultWrap = document.getElementById("deployPkgResult");
+    mount(resultWrap, [ce("p",{class:"hint"},"Generating package…")]);
+    var qs = new URLSearchParams({ topology: topology, allow_partial: String(partial) });
+    if (name) qs.set("project_name", name);
+    apiFetch("/v1/builds/" + encodeURIComponent(state.currentBuild.id) + "/deploy-package?" + qs.toString()).then(function(pkg){
+      renderDeployPackage(pkg);
+    }, function(err){
+      mount(resultWrap, [ce("p",{class:"hint"}, "Failed: " + err.message)]);
+    });
+  });
+
+  function copyText(text, btn){
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){
+        var orig = btn.textContent; btn.textContent = "Copied!";
+        setTimeout(function(){ btn.textContent = orig; }, 1500);
       });
     }
-    if(d.budget){ h += `<p class="muted" style="margin-top:0.8rem">Budget caps — build: $${d.budget.build_usd} · stage: $${d.budget.stage_usd}</p>`; }
-    if((tot.total_tokens||0)===0){ h += `<p class="muted" style="margin-top:0.8rem">No spend recorded yet (offline / no LLM key configured).</p>`; }
-    body.innerHTML = h;
-  } catch(e){ body.innerHTML='<div class="muted">Metrics unavailable.</div>'; }
-}
-function closeMetrics(){ document.getElementById('metricsModal').classList.remove('show'); }
-
-// ── Gallery ──
-let allTemplates = [];
-async function loadGallery(){
-  try {
-    const d = await (await fetch(API+'/templates')).json();
-    allTemplates = d.items || d.templates || [];
-    const cats = ['All', ...Array.from(new Set(allTemplates.map(t=>t.category)))];
-    const cf = document.getElementById('catFilters');
-    cf.innerHTML = cats.map((c,i)=>`<button class="cat-btn ${i===0?'active':''}" onclick="filterCat(this,'${esc(c)}')">${esc(c)}</button>`).join('');
-    renderGallery(allTemplates);
-  } catch(e){
-    document.getElementById('galleryGrid').innerHTML='<div class="muted">Templates unavailable.</div>';
   }
-}
-function filterCat(btn, cat){
-  document.querySelectorAll('.cat-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active');
-  renderGallery(cat==='All'? allTemplates : allTemplates.filter(t=>t.category===cat));
-}
-function renderGallery(list){
-  const g=document.getElementById('galleryGrid');
-  if(!list.length){ g.innerHTML='<div class="muted">No templates.</div>'; return; }
-  g.innerHTML = list.map(t=>`
-    <div class="tpl" onclick='useTemplate(${JSON.stringify(t).replace(/'/g,"&#39;")})'>
-      <div class="ico">${esc(t.icon||'🧩')}</div>
-      <div class="cat">${esc(t.category||'')}</div>
-      <h4>${esc(t.title||'')}</h4>
-      <p>${esc((t.summary||'').slice(0,110))}</p>
-      <div class="tags">${(t.tags||[]).slice(0,4).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>
-    </div>`).join('');
-}
-function useTemplate(t){
-  document.getElementById('problem').value = t.prompt || t.summary || '';
-  if(t.target){ const sel=document.getElementById('target'); if([...sel.options].some(o=>o.value===t.target)) sel.value=t.target; }
-  scrollTo2('buildSection'); document.getElementById('problem').focus();
-}
 
-document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeDeploy(); closeMetrics(); } });
-document.getElementById('problem').addEventListener('keydown', e=>{ if((e.metaKey||e.ctrlKey)&&e.key==='Enter') build(); });
-loadGallery();
+  function renderDeployPackage(pkg){
+    var wrap = document.getElementById("deployPkgResult");
+    var head = ce("p",{}, ce("strong",{}, pkg.project_name || "Package"), " — " + (pkg.agent_count || 0) + " agent(s). " + (pkg.summary || ""));
+    var options = (pkg.options || []).map(function(opt){
+      var files = Object.keys(opt.files || {}).map(function(fname){
+        var content = opt.files[fname];
+        var copyBtn = ce("button",{type:"button", class:"btn btn-sm"}, "Copy");
+        copyBtn.addEventListener("click", function(){ copyText(content, copyBtn); });
+        return ce("div",{class:"file-block"},
+          ce("div",{class:"file-block-head"}, ce("code",{},fname), copyBtn),
+          ce("pre",{class:"code-block"}, content)
+        );
+      });
+      var steps = (opt.steps || []).map(function(s){ return ce("li",{}, s); });
+      var stepsCopyBtn = ce("button",{type:"button", class:"btn btn-sm"}, "Copy steps");
+      stepsCopyBtn.addEventListener("click", function(){ copyText((opt.steps||[]).join("\n"), stepsCopyBtn); });
+      return ce("div",{class:"plate", style:"margin-bottom:14px;"},
+        ce("div",{class:"plate-head"}, ce("h3",{style:"margin:0; font-size:12px;"}, opt.name + (pkg.recommended === opt.name ? " ★ recommended" : "")), ce("span",{class:"hint"}, opt.complexity)),
+        ce("div",{class:"plate-body"},
+          ce("p",{}, opt.description || "", opt.estimated_time ? (" · Est. " + opt.estimated_time) : ""),
+          ce("div",{}, ce("strong",{},"Steps"), stepsCopyBtn, ce("ol",{class:"step-list"}, steps.length ? steps : [ce("li",{},"—")])),
+          ce("div",{}, ce("strong",{},"Files"), files.length ? files : [ce("p",{class:"hint"},"No files.")])
+        )
+      );
+    });
+    mount(wrap, [head].concat(options));
+  }
+
+  document.getElementById("loadVersionsBtn").addEventListener("click", function(){
+    if (!state.currentBuild) return;
+    var wrap = document.getElementById("versionsWrap");
+    mount(wrap, [ce("p",{class:"hint"},"Loading versions…")]);
+    apiFetch("/v1/projects/" + encodeURIComponent(state.currentBuild.project_id) + "/versions").then(function(v){
+      state.versions = v;
+      renderVersions(v);
+    }, function(err){
+      mount(wrap, [ce("p",{class:"hint"}, "Failed: " + err.message)]);
+    });
+  });
+
+  function renderVersions(v){
+    var wrap = document.getElementById("versionsWrap");
+    if (!v.versions || !v.versions.length){
+      mount(wrap, [ce("p",{class:"hint"},"No versions recorded.")]);
+      return;
+    }
+    var rows = v.versions.map(function(ver){
+      var openBtn = ce("button",{type:"button", class:"btn btn-sm"}, "Open");
+      openBtn.addEventListener("click", function(){ openBuild(ver.build_id); });
+      var rbBtn = ce("button",{type:"button", class:"btn btn-sm btn-accent", disabled: !ver.is_deployable || ver.is_active}, "Roll back");
+      rbBtn.addEventListener("click", function(){
+        if (!window.confirm("Roll back project to version " + ver.version + "? This will redeploy that build's agents as the active release.")) return;
+        apiFetch("/v1/projects/" + encodeURIComponent(v.project_id) + "/rollback", {method:"POST", json:{build_id: ver.build_id}}).then(function(res){
+          alert("Rolled back. Active build: " + res.active_build_id);
+          document.getElementById("loadVersionsBtn").click();
+        }, function(err){ alert("Rollback failed: " + err.message); });
+      });
+      return ce("tr", {},
+        ce("td",{}, ver.version),
+        ce("td",{}, ce("span",{class:"badge badge-" + ver.status}, ver.status)),
+        ce("td",{}, ver.is_active ? "★ Active" : ""),
+        ce("td",{}, fmtDate(ver.created_at)),
+        ce("td",{}, openBtn, " ", rbBtn)
+      );
+    });
+    mount(wrap, [ce("table",{class:"data"},
+      ce("thead",{}, ce("tr",{}, ce("th",{},"Version"), ce("th",{},"Status"), ce("th",{},"Active"), ce("th",{},"Created"), ce("th",{},"Actions"))),
+      ce("tbody",{}, rows)
+    )]);
+  }
+
+  document.getElementById("loadFeedbackBtn").addEventListener("click", function(){
+    if (!state.currentBuild) return;
+    var wrap = document.getElementById("feedbackWrap");
+    mount(wrap, [ce("p",{class:"hint"},"Loading feedback…")]);
+    apiFetch("/v1/builds/" + encodeURIComponent(state.currentBuild.id) + "/feedback").then(function(fb){
+      state.feedback = fb;
+      renderFeedback(fb);
+    }, function(err){
+      mount(wrap, [ce("p",{class:"hint"}, "Failed: " + err.message)]);
+    });
+  });
+
+  function renderFeedback(fb){
+    var wrap = document.getElementById("feedbackWrap");
+    var insights = (fb.insights || []).map(function(i){
+      return ce("li",{}, ce("strong",{}, i.agent_name + " [" + i.severity + "] "), i.insight, i.suggested_fix ? (" → " + i.suggested_fix) : "");
+    });
+    mount(wrap, [
+      ce("p",{}, ce("strong",{},"Overall score: "), (fb.overall_score != null ? fb.overall_score : "—")),
+      ce("ul",{class:"citelist"}, insights.length ? insights : [ce("li",{},"No feedback insights recorded yet.")])
+    ]);
+  }
+
+  document.getElementById("rebuildBtn").addEventListener("click", function(){
+    if (!state.currentBuild) return;
+    var seed = state.feedback && state.feedback.rebuild_seed ? state.feedback.rebuild_seed : "";
+    var custom = window.prompt("Feedback seed for the rebuild (leave blank to auto-derive from feedback):", seed || "");
+    if (custom === null) return;
+    var body = {};
+    if (custom.trim()) body.feedback_seed = custom.trim();
+    apiFetch("/v1/builds/" + encodeURIComponent(state.currentBuild.id) + "/rebuild", {method:"POST", json: body}).then(function(res){
+      alert("Rebuild queued: " + res.build_id);
+      openBuild(res.build_id);
+      loadProjects();
+    }, function(err){
+      alert("Rebuild failed: " + err.message);
+    });
+  });
+
+  var origRenderBuild = renderBuild;
+  renderBuild = function(){ origRenderBuild(); renderReleaseStatus(); };
+
+  /* ================= Init ================= */
+  function restoreFromUrl(){
+    var params = new URLSearchParams(window.location.search);
+    var buildId = params.get("build");
+    var agent = params.get("agent");
+    if (agent) state.agentFilter = agent;
+    if (buildId) openBuild(buildId);
+  }
+
+  function init(){
+    detectSession().catch(function(){});
+    loadProjects();
+    loadTemplates();
+    restoreFromUrl();
+  }
+
+  init();
+})();
 </script>
 </body>
 </html>
